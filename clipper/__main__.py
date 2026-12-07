@@ -31,6 +31,7 @@ def _build_parser() -> argparse.ArgumentParser:
     clip.add_argument("--clips", type=int, default=None, help="maximum clips to produce (default 3)")
     clip.add_argument("--platform", choices=sorted(PLATFORM_CAPS), default=None, help="duration cap profile")
     clip.add_argument("--out", type=Path, default=None, help="copy finished clips into this directory")
+    clip.add_argument("--captions", action="store_true", help="burn the transcript into the clips as captions")
     clip.add_argument("--keep-sources", action="store_true", help="keep the downloaded source video in the job directory")
     clip.add_argument("--json", action="store_true", help="print the job as JSON (no progress output)")
 
@@ -77,6 +78,7 @@ def cmd_clip(args) -> int:
     if args.clips:
         cfg.clips_per_video = max(1, min(args.clips, 10))
     cfg.keep_sources = cfg.keep_sources or args.keep_sources
+    cfg.burn_captions = cfg.burn_captions or args.captions
 
     source = args.source.strip()
     job_id = uuid.uuid4().hex[:12]

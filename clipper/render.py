@@ -14,6 +14,7 @@ from pathlib import Path
 
 import imageio_ffmpeg
 
+from .captions import subtitles_filter
 from .config import Config
 from .errors import RenderFailedError
 
@@ -95,12 +96,30 @@ def detect_silences(
     return silences
 
 
+def build_video_filter(
+    cfg: Config, subtitle_file: Path | None = None, fonts_dir: Path | None = None
+) -> str:
+    """Video filter chain: fill the 9:16 frame, then optionally burn captions."""
+    width, height = cfg.render_width, cfg.render_height
+    chain = (
+        f"scale={width}:{height}:force_original_aspect_ratio=increase,"
+        f"crop={width}:{height},setsar=1,fps=30"
+    )
+    if subtitle_file is not None:
+        chain += "," + subtitles_filter(
+            Path(subtitle_file), Path(fonts_dir) if fonts_dir else Path(subtitle_file).parent
+        )
+    return chain
+
+
 def render_vertical_clip(
     source: Path,
     destination: Path,
     start: float,
     end: float,
     cfg: Config,
+    subtitle_file: Path | None = None,
+    fonts_dir: Path | None = None,
 ) -> Path:
     """Re-encode [start, end) as a 9:16 H.264/AAC MP4, cropping to fill."""
     if end <= start:
@@ -108,7 +127,6 @@ def render_vertical_clip(
     exe = ffmpeg_exe(cfg)
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    width, height = cfg.render_width, cfg.render_height
 
     cmd = [
         exe,
@@ -126,10 +144,7 @@ def render_vertical_clip(
         "-map",
         "0:a:0?",
         "-vf",
-        (
-            f"scale={width}:{height}:force_original_aspect_ratio=increase,"
-            f"crop={width}:{height},setsar=1,fps=30"
-        ),
+        build_video_filter(cfg, subtitle_file, fonts_dir),
         "-c:v",
         "libx264",
         "-preset",

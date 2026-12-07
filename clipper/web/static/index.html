@@ -494,6 +494,7 @@ api("/api/config").then((cfg) => {
     const parts = [`Clips run ${cfg.min_clip_seconds}s-${Math.min(cfg.max_clip_seconds, cap)}s for this platform.`];
     parts.push(cfg.llm_enabled ? "Transcript model: on." : "Transcript model: off (no LLM_API_KEY) — using most-replayed + heuristics.");
     parts.push(cfg.whisper_available ? "Speech-to-text fallback: on." : "Speech-to-text fallback: not installed.");
+    parts.push(cfg.burn_captions ? "Captions: burned in." : "Captions: off.");
     $("#cap-hint").textContent = parts.join(" ");
   }
   updateHint();

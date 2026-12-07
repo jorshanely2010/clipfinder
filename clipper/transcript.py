@@ -11,6 +11,7 @@ speech-to-text; the boundary picker degrades gracefully without them.
 from __future__ import annotations
 
 import html
+import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -197,6 +198,25 @@ def sentence_spans(
     if start is not None and words:
         spans.append(Sentence(start, end, " ".join(words)))
     return spans
+
+
+def save_transcript(transcript: Transcript, path: Path) -> Path:
+    """Cache a transcript next to the job so re-cuts can re-burn captions."""
+    payload = {
+        "source": transcript.source,
+        "segments": [[seg.start, seg.end, seg.text] for seg in transcript.segments],
+        "words": [[start, end, text] for start, end, text in transcript.words],
+    }
+    path = Path(path)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path
+
+
+def load_transcript_file(path: Path) -> Transcript:
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    segments = [Segment(float(s), float(e), str(t)) for s, e, t in data.get("segments", [])]
+    words = [(float(s), float(e), str(t)) for s, e, t in data.get("words", [])]
+    return Transcript(segments=segments, words=words, source=str(data.get("source", "cache")))
 
 
 def load_transcript(media_path: Path, cfg: Config, extra_captions: Path | None = None) -> Transcript:

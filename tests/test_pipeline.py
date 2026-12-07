@@ -9,6 +9,7 @@ import clipper.pipeline as pipeline
 import clipper.web.app as webapp
 from clipper.config import Config
 import clipper.transcript as transcript_module
+from clipper.captions import FONT_PATH as captions_font
 from clipper.errors import BotCheckError, InvalidLocalFileError, LLMQuotaError, NoTranscriptError
 from clipper.ingest import IngestResult, classify_download_error, ingest_local
 from clipper.models import Clip, Job
@@ -39,10 +40,10 @@ def _patch_io(monkeypatch, tmp_path, transcript, cfg, renders: list):
     monkeypatch.setattr(pipeline, "load_transcript", lambda media, cfg_, extra=None: transcript)
     monkeypatch.setattr(pipeline, "detect_silences", lambda *a, **k: [(3.0, 3.6), (25.0, 26.0)])
 
-    def fake_render(source, destination, start, end, cfg_):
+    def fake_render(source, destination, start, end, cfg_, **kwargs):
         Path(destination).parent.mkdir(parents=True, exist_ok=True)
         Path(destination).write_bytes(b"mp4")
-        renders.append((start, end))
+        renders.append((start, end, kwargs))
         return Path(destination)
 
     monkeypatch.setattr(pipeline, "render_vertical_clip", fake_render)
@@ -65,6 +66,8 @@ def test_run_job_produces_scored_reviewable_clips(tmp_path, cfg, sample_transcri
     assert job.status == "ready", job.error
     assert len(job.clips) == 2
     assert len(renders) == 2
+    # Captions stay off unless asked for.
+    assert all(kwargs["subtitle_file"] is None for _start, _end, kwargs in renders)
     assert job.transcript_source == "test"
     assert job.source_duration == pytest.approx(cfg.max_clip_seconds * 2)
 
@@ -77,6 +80,47 @@ def test_run_job_produces_scored_reviewable_clips(tmp_path, cfg, sample_transcri
         assert clip.file and (tmp_path / "job" / "clips" / clip.file).exists()
         assert clip.notes
         assert set(clip.signals) == {"heatmap", "transcript_llm", "heuristics"}
+
+
+def test_run_job_burns_captions_when_enabled(tmp_path, sample_transcript, monkeypatch):
+    cfg = Config(
+        data_dir=tmp_path / "data",
+        clips_per_video=1,
+        min_clip_seconds=10.0,
+        max_clip_seconds=45.0,
+        burn_captions=True,
+    )
+    result = _fake_ingest(tmp_path, 60.0)
+    monkeypatch.setattr(pipeline, "ingest_youtube", lambda *a, **k: result)
+    monkeypatch.setattr(pipeline, "load_transcript", lambda media, cfg_, extra=None: sample_transcript)
+    monkeypatch.setattr(pipeline, "detect_silences", lambda *a, **k: [])
+    seen: list[dict] = []
+
+    def fake_render(source, destination, start, end, cfg_, subtitle_file=None, fonts_dir=None):
+        Path(destination).parent.mkdir(parents=True, exist_ok=True)
+        Path(destination).write_bytes(b"mp4")
+        seen.append(
+            {
+                "ass": Path(subtitle_file).read_text(encoding="utf-8") if subtitle_file else None,
+                "fonts": sorted(p.name for p in Path(fonts_dir).iterdir()) if fonts_dir else None,
+            }
+        )
+        return Path(destination)
+
+    monkeypatch.setattr(pipeline, "render_vertical_clip", fake_render)
+
+    job = run_job(
+        Job(id="d1b2c3d4e5f6", source="youtube", source_url=VIDEO_URL, clips_per_video=1),
+        cfg,
+        tmp_path / "job",
+        lambda _j: None,
+    )
+
+    assert job.status == "ready", job.error
+    assert len(seen) == 1
+    assert seen[0]["ass"] and "Dialogue: 0," in seen[0]["ass"]
+    assert seen[0]["fonts"] == [captions_font.name]
+    assert any("burning in" in line for line in job.log)
 
 
 def test_run_job_records_ingest_failure(tmp_path, cfg, monkeypatch):
@@ -189,7 +233,7 @@ def test_web_job_lifecycle(tmp_path, monkeypatch):
         save(job)
         return job
 
-    def fake_render(source, destination, start, end, cfg):
+    def fake_render(source, destination, start, end, cfg, **_kwargs):
         Path(destination).parent.mkdir(parents=True, exist_ok=True)
         Path(destination).write_bytes(b"mp4")
         return Path(destination)

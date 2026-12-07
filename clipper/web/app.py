@@ -143,6 +143,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             "max_clip_seconds": cfg.effective_max_seconds,
             "llm_enabled": cfg.llm_enabled,
             "whisper_available": whisper,
+            "burn_captions": cfg.burn_captions,
         }
 
     @app.post("/api/jobs")

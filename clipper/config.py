@@ -59,6 +59,7 @@ class Config:
     render_width: int = 1080
     render_height: int = 1920
     video_crf: int = 23
+    burn_captions: bool = False
     ffmpeg_path: str | None = None
 
     # transcript
@@ -130,6 +131,7 @@ class Config:
             render_width=_env_int("RENDER_WIDTH", 1080),
             render_height=_env_int("RENDER_HEIGHT", 1920),
             video_crf=_env_int("VIDEO_CRF", 23),
+            burn_captions=_env_bool("BURN_CAPTIONS", False),
             ffmpeg_path=os.getenv("FFMPEG_PATH") or None,
             whisper_model=os.getenv("WHISPER_MODEL", "tiny"),
             llm_api_key=os.getenv("LLM_API_KEY") or None,

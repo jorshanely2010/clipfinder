@@ -19,6 +19,7 @@ data/
 # generated demo media (recreate with scripts/make_sample.py)
 samples/
 demo-output/
+demo-captions/
 
 # verification screenshots
 artifacts/

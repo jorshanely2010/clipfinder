@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import shutil
+import tempfile
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
 from .boundaries import boundary_config, choose_boundaries
+from .captions import FONT_PATH, build_cues, write_ass
 from .config import Config
 from .detect import (
     Candidate,
@@ -22,7 +26,7 @@ from .errors import ClipperError, NoCandidatesError, RenderFailedError
 from .ingest import IngestResult, ingest_local, ingest_youtube
 from .models import Clip, Job, JobError
 from .render import detect_silences, render_vertical_clip, zip_files
-from .transcript import Transcript, load_transcript
+from .transcript import Transcript, load_transcript, load_transcript_file, save_transcript
 
 SaveFn = Callable[[Job], None]
 
@@ -45,6 +49,7 @@ def run_job(job: Job, cfg: Config, job_dir: Path, save: SaveFn) -> Job:
 
         transcript = load_transcript(result.media, cfg)
         job.transcript_source = transcript.source
+        save_transcript(transcript, job_dir / "transcript.json")
         job.add_log(f"Transcript: {transcript.source} ({len(transcript.segments)} cues)")
         save(job)
 
@@ -86,7 +91,7 @@ def run_job(job: Job, cfg: Config, job_dir: Path, save: SaveFn) -> Job:
                 notes=notes,
             )
             job.add_log(f"Clip {index}: {start:.2f}s-{end:.2f}s ({clip.duration:.1f}s), score {cand.score:.2f}")
-            _render(job, job_dir, clip, result.media, cfg)
+            _render(job, job_dir, clip, result.media, cfg, transcript)
             clips.append(clip)
             job.clips = list(clips)
             save(job)
@@ -199,11 +204,73 @@ def _silences(media: Path, cfg: Config, job: Job) -> list[tuple[float, float]]:
         return []
 
 
-def _render(job: Job, job_dir: Path, clip: Clip, source: Path, cfg: Config) -> None:
+@contextmanager
+def _caption_assets(job: Job, clip: Clip, transcript: Transcript | None, cfg: Config):
+    """Prepare (ASS file, font dir) for one clip, or (None, None)."""
+    if not cfg.burn_captions:
+        yield None, None
+        return
+    if transcript is None:
+        job.add_log(f"Clip {clip.index}: no transcript available to burn in")
+        yield None, None
+        return
+    cues = build_cues(transcript, clip.start, clip.end)
+    if not cues:
+        job.add_log(f"Clip {clip.index}: no speech in this window to caption")
+        yield None, None
+        return
+    with tempfile.TemporaryDirectory(prefix="clipper-captions-") as tmp:
+        directory = Path(tmp)
+        subtitle_file = write_ass(
+            cues,
+            directory / "captions.ass",
+            clip.start,
+            width=cfg.render_width,
+            height=cfg.render_height,
+        )
+        fonts_dir = directory / "fonts"
+        fonts_dir.mkdir()
+        shutil.copyfile(FONT_PATH, fonts_dir / FONT_PATH.name)
+        job.add_log(f"Clip {clip.index}: burning in {len(cues)} caption cue(s)")
+        yield subtitle_file, fonts_dir
+
+
+def _transcript_for_job(job: Job, job_dir: Path, cfg: Config) -> Transcript | None:
+    cache = Path(job_dir) / "transcript.json"
+    if cache.exists():
+        try:
+            return load_transcript_file(cache)
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    if job.media_file and Path(job.media_file).exists():
+        try:
+            return load_transcript(Path(job.media_file), cfg)
+        except ClipperError:
+            return None
+    return None
+
+
+def _render(
+    job: Job,
+    job_dir: Path,
+    clip: Clip,
+    source: Path,
+    cfg: Config,
+    transcript: Transcript | None = None,
+) -> None:
     filename = f"clip_{clip.index:02d}.mp4"
     clip.status = "rendering"
     try:
-        render_vertical_clip(source, job_dir / "clips" / filename, clip.start, clip.end, cfg)
+        with _caption_assets(job, clip, transcript, cfg) as (subtitle_file, fonts_dir):
+            render_vertical_clip(
+                source,
+                job_dir / "clips" / filename,
+                clip.start,
+                clip.end,
+                cfg,
+                subtitle_file=subtitle_file,
+                fonts_dir=fonts_dir,
+            )
         clip.status = "rendered"
         clip.file = filename
         clip.error = None
@@ -234,7 +301,8 @@ def adjust_clip(job: Job, job_dir: Path, clip: Clip, start: float, end: float, c
     clip.start = round(start, 2)
     clip.end = round(end, 2)
     clip.rejected = False
-    _render(job, Path(job_dir), clip, Path(job.media_file), cfg)
+    transcript = _transcript_for_job(job, job_dir, cfg) if cfg.burn_captions else None
+    _render(job, Path(job_dir), clip, Path(job.media_file), cfg, transcript)
     return job
 
 

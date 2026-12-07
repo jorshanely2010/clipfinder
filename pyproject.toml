@@ -29,6 +29,7 @@ clipper = "clipper.__main__:main"
 packages = ["clipper", "clipper.web"]
 
 [tool.setuptools.package-data]
+"clipper" = ["fonts/*.ttf"]
 "clipper.web" = ["static/*"]
 
 [tool.pytest.ini_options]

@@ -45,13 +45,23 @@ capped at the requested clip count.
 produce H.264/AAC MP4 at 1080×1920, 30 fps, `+faststart`. If no system ffmpeg is installed, the
 binary bundled with `imageio-ffmpeg` is used, so no root install is needed.
 
+**Burned-in captions** are optional and off by default (`BURN_CAPTIONS=1` or `--captions`). When
+enabled, each clip gets an ASS subtitle file built from the transcript: word timings are grouped
+into short lines (up to 4 words / 3.5s) and timed against the clip; if the transcript only has cue
+timings (YouTube captions, no speech-to-text) those cues are used instead. Captions are drawn by
+libass at 1080×1920 in the bundled DejaVu Sans Bold — white, black outline, bottom-centre above
+platform UI — so they work even on machines with no system fonts. The subtitle assets live in a
+temporary directory and are removed after each render.
+
 ---
 
 ## Requirements
 
 - Python **3.11+**
-- `ffmpeg` on `PATH` (optional — `imageio-ffmpeg` ships a binary)
+- `ffmpeg` on `PATH` (optional — `imageio-ffmpeg` ships a binary; caption burning needs an ffmpeg
+  built with libass, which both system builds and the bundled binary are)
 - Python packages in `requirements.txt`
+- No font install needed: captions use the bundled DejaVu Sans Bold (`THIRD_PARTY_LICENSES.md`)
 - Optional: `faster-whisper` for videos without captions
 - Optional: an OpenAI-compatible LLM endpoint and key
 
@@ -90,6 +100,7 @@ startup (already gitignored). See `.env.example`.
 | `MIN_CLIP_SECONDS` | `12` | Shortest clip. |
 | `MAX_CLIP_SECONDS` | `45` | Longest clip, further capped by the platform profile. |
 | `PLATFORM` | `tiktok` | `tiktok` (60s cap), `reels` (90s), `shorts` (60s). |
+| `BURN_CAPTIONS` | `0` | Burn the transcript into the rendered clips as captions. |
 | `HEATMAP_WEIGHT` / `LLM_WEIGHT` / `HEURISTIC_WEIGHT` | `0.35` / `0.45` / `0.20` | Signal blend. |
 | `DATA_DIR` | `data` | Where job directories live. |
 | `WHISPER_MODEL` | `tiny` | faster-whisper model size. |
@@ -122,6 +133,7 @@ python -m clipper clip ./talk.mp4 --json
 | `--clips N` | Maximum clips (1–10). |
 | `--platform tiktok\|reels\|shorts` | Duration cap profile. |
 | `--out DIR` | Copy finished clips into `DIR`. |
+| `--captions` | Burn the transcript into the clips as captions. |
 | `--keep-sources` | Keep the downloaded YouTube source in the job directory. |
 | `--json` | Print the job as JSON and silence progress output. |
 
@@ -139,6 +151,8 @@ The page accepts a YouTube link **or** a video upload (with an optional `.vtt`/`
 shows live progress, and then presents each clip with an inline 9:16 preview, its score,
 rationale, signal breakdown and boundary notes. You can trim a clip by editing its start/end and
 pressing **Re-cut**, **Reject** the ones you do not want, and **Export** the kept clips as a ZIP.
+Caption burning is a server setting (`BURN_CAPTIONS`); the line under the form shows whether it is
+on, and re-cuts re-burn the captions for the new window.
 
 API (all JSON except the clip files):
 
@@ -178,6 +192,9 @@ bot"), so the end-to-end demo uses a synthetic 70s video whose captions carry th
 ```bash
 python scripts/make_sample.py                      # samples/sample.mp4 + samples/sample.vtt
 python -m clipper clip samples/sample.mp4 --clips 3 --out demo-output
+
+# with burned-in captions
+BURN_CAPTIONS=1 python -m clipper clip samples/sample.mp4 --clips 1 --out demo-captions
 ```
 
 Actual output of that run on this machine:
@@ -192,7 +209,9 @@ Clip 3: 44.00s-57.00s (13.0s), score 0.48
 ```
 
 All three files are 1080×1920 (DAR 9:16), 30 fps, h264 + aac, durations inside the 12–45s
-window, and each boundary lands on a caption sentence edge.
+window, and each boundary lands on a caption sentence edge. The captioned run logs
+`burning in 6 caption cue(s)` and produces a 23.6s 1080×1920 clip with white outlined captions
+bottom-centre (this sample has cue timings only, so it exercises the fallback path).
 
 ---
 
@@ -213,6 +232,9 @@ Covers, with no network access:
   extension, duration invariants, silence/word fallbacks;
 - the pipeline against mocked ingest/transcript/render, including a failed ingest and a
   quota-limited LLM (non-fatal);
+- caption cue building (word-timing chunks, clip clamping, ordering, cue-timing fallback),
+  ASS output/escaping, ffmpeg filter quoting, the `BURN_CAPTIONS` flag, and a real render that
+  proves captioned pixels differ from an uncaptioned render;
 - the web API with a stubbed worker: create → poll → clip file → adjust → export → reject;
 - one real ffmpeg render asserting a 1080×1920 output.
 
@@ -242,8 +264,10 @@ bad input.
   project deliberately does not implement IP rotation or other circumvention.
 - Clip selection is heuristic (plus an optional model). It is a review tool: watch the clips
   before publishing.
-- Captions are not burned in; cropping is centred (no face tracking). Those were listed as
-  stretch goals and are not implemented.
+- Burned-in captions use one fixed style (white bold, black outline, bottom-centre, up to four
+  words per line) with no per-word highlighting; the font size and margins are constants in
+  `clipper/captions.py`.
+- Cropping is centred (no face tracking).
 - English captions and English-oriented heuristics; other languages rely on the model signal.
 - Jobs live on local disk; there is no database, queue or multi-user isolation.
 
@@ -259,6 +283,8 @@ clipper/
   transcript.py   VTT/SRT parsing, transcription, sentence spans
   detect.py       heatmap, heuristics, LLM signal, blending, selection
   boundaries.py   sentence/silence/word snapping and duration window
+  captions.py     caption cue building, ASS writer, ffmpeg filter, bundled font
+  fonts/          DejaVuSans-Bold.ttf used for burned-in captions
   render.py       ffmpeg probe, silence detection, 9:16 render, zip
   pipeline.py     job orchestration
   web/app.py      FastAPI endpoints
