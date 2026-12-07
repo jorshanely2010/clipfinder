@@ -47,10 +47,12 @@ binary bundled with `imageio-ffmpeg` is used, so no root install is needed.
 
 **Burned-in captions** are optional and off by default (`BURN_CAPTIONS=1` or `--captions`). When
 enabled, each clip gets an ASS subtitle file built from the transcript: word timings are grouped
-into short lines (up to 4 words / 3.5s) and timed against the clip; if the transcript only has cue
-timings (YouTube captions, no speech-to-text) those cues are used instead. Captions are drawn by
-libass at 1080×1920 in the bundled DejaVu Sans Bold — white, black outline, bottom-centre above
-platform UI — so they work even on machines with no system fonts. The subtitle assets live in a
+into short lines (4 words / 3.5s by default) and timed against the clip; if the transcript only has
+cue timings (YouTube captions, no speech-to-text) those cues are used instead. Captions are drawn
+by libass at 1080×1920 in the bundled DejaVu Sans Bold, white with a black outline and bottom-centre
+300px above the bottom edge, so they work even on machines with no system fonts. The size, margin,
+words per line and highlight style come from `CAPTION_FONT_SIZE`, `CAPTION_MARGIN_V`,
+`CAPTION_MAX_WORDS` and `CAPTION_HIGHLIGHT` (see the config table). The subtitle assets live in a
 temporary directory and are removed after each render.
 
 ---
@@ -101,6 +103,10 @@ startup (already gitignored). See `.env.example`.
 | `MAX_CLIP_SECONDS` | `45` | Longest clip, further capped by the platform profile. |
 | `PLATFORM` | `tiktok` | `tiktok` (60s cap), `reels` (90s), `shorts` (60s). |
 | `BURN_CAPTIONS` | `0` | Burn the transcript into the rendered clips as captions. |
+| `CAPTION_FONT_SIZE` | `58` | Caption text size, in the 1080×1920 render space. Lines are not auto-wrapped, so very large sizes can overrun the frame width. |
+| `CAPTION_MARGIN_V` | `300` | Pixels between the captions and the bottom edge (keeps clear of platform UI). |
+| `CAPTION_MAX_WORDS` | `4` | Words per caption line (1–10); the character cap scales with it. |
+| `CAPTION_HIGHLIGHT` | `outline` | How captions stand out: `outline` (black edge + shadow), `shadow`, `box` (translucent box), `none`. |
 | `HEATMAP_WEIGHT` / `LLM_WEIGHT` / `HEURISTIC_WEIGHT` | `0.35` / `0.45` / `0.20` | Signal blend. |
 | `DATA_DIR` | `data` | Where job directories live. |
 | `WHISPER_MODEL` | `tiny` | faster-whisper model size. |
@@ -233,8 +239,9 @@ Covers, with no network access:
 - the pipeline against mocked ingest/transcript/render, including a failed ingest and a
   quota-limited LLM (non-fatal);
 - caption cue building (word-timing chunks, clip clamping, ordering, cue-timing fallback),
-  ASS output/escaping, ffmpeg filter quoting, the `BURN_CAPTIONS` flag, and a real render that
-  proves captioned pixels differ from an uncaptioned render;
+  ASS output/escaping, every highlight style, the `CAPTION_*` settings and their defaults, the
+  `BURN_CAPTIONS` flag, and a real render that proves captioned pixels differ from an uncaptioned
+  render;
 - the web API with a stubbed worker: create → poll → clip file → adjust → export → reject;
 - one real ffmpeg render asserting a 1080×1920 output.
 
@@ -264,9 +271,9 @@ bad input.
   project deliberately does not implement IP rotation or other circumvention.
 - Clip selection is heuristic (plus an optional model). It is a review tool: watch the clips
   before publishing.
-- Burned-in captions use one fixed style (white bold, black outline, bottom-centre, up to four
-  words per line) with no per-word highlighting; the font size and margins are constants in
-  `clipper/captions.py`.
+- Captions are always white bold and bottom-centre; size, bottom margin, words per line and the
+  highlight style are configurable (`CAPTION_*`), but there is no per-word highlighting, font
+  choice or colour control.
 - Cropping is centred (no face tracking).
 - English captions and English-oriented heuristics; other languages rely on the model signal.
 - Jobs live on local disk; there is no database, queue or multi-user isolation.

@@ -15,6 +15,7 @@ from clipper.ingest import IngestResult, classify_download_error, ingest_local
 from clipper.models import Clip, Job
 from clipper.pipeline import run_job
 from clipper.render import ffmpeg_exe, probe_duration, render_vertical_clip
+from clipper.transcript import Segment, Transcript
 
 VIDEO_URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 
@@ -89,6 +90,10 @@ def test_run_job_burns_captions_when_enabled(tmp_path, sample_transcript, monkey
         min_clip_seconds=10.0,
         max_clip_seconds=45.0,
         burn_captions=True,
+        caption_font_size=72,
+        caption_margin_v=240,
+        caption_max_words=2,
+        caption_highlight="box",
     )
     result = _fake_ingest(tmp_path, 60.0)
     monkeypatch.setattr(pipeline, "ingest_youtube", lambda *a, **k: result)
@@ -121,6 +126,56 @@ def test_run_job_burns_captions_when_enabled(tmp_path, sample_transcript, monkey
     assert seen[0]["ass"] and "Dialogue: 0," in seen[0]["ass"]
     assert seen[0]["fonts"] == [captions_font.name]
     assert any("burning in" in line for line in job.log)
+    # The configured look must be what actually gets written for the clip.
+    assert "Cap,DejaVu Sans,72," in seen[0]["ass"]
+    assert "3,3,0,2,80,80,240,1" in seen[0]["ass"]
+
+
+def test_run_job_uses_configured_words_per_line(tmp_path, monkeypatch):
+    cfg = Config(
+        data_dir=tmp_path / "data",
+        clips_per_video=1,
+        min_clip_seconds=10.0,
+        max_clip_seconds=45.0,
+        burn_captions=True,
+        caption_max_words=2,
+    )
+    # Words across the whole candidate window, since selection decides the clip.
+    phrase = "we tried the pasta hack and it exploded loudly".split()
+    words = [
+        (4.0 + index * 0.5, 4.4 + index * 0.5, phrase[index % len(phrase)])
+        for index in range(72)
+    ]
+    transcript = Transcript(
+        segments=[Segment(start, end, text) for start, end, text in words],
+        words=words,
+        source="test",
+    )
+    result = _fake_ingest(tmp_path, 60.0)
+    monkeypatch.setattr(pipeline, "ingest_youtube", lambda *a, **k: result)
+    monkeypatch.setattr(pipeline, "load_transcript", lambda media, cfg_, extra=None: transcript)
+    monkeypatch.setattr(pipeline, "detect_silences", lambda *a, **k: [])
+    lines: list[str] = []
+
+    def fake_render(source, destination, start, end, cfg_, subtitle_file=None, fonts_dir=None):
+        Path(destination).parent.mkdir(parents=True, exist_ok=True)
+        Path(destination).write_bytes(b"mp4")
+        text = Path(subtitle_file).read_text(encoding="utf-8")
+        lines.extend(line for line in text.splitlines() if line.startswith("Dialogue:"))
+        return Path(destination)
+
+    monkeypatch.setattr(pipeline, "render_vertical_clip", fake_render)
+
+    job = run_job(
+        Job(id="e1b2c3d4e5f6", source="youtube", source_url=VIDEO_URL, clips_per_video=1),
+        cfg,
+        tmp_path / "job",
+        lambda _j: None,
+    )
+
+    assert job.status == "ready", job.error
+    assert lines
+    assert max(len(line.rsplit(",", 1)[-1].split()) for line in lines) <= 2
 
 
 def test_run_job_records_ingest_failure(tmp_path, cfg, monkeypatch):

@@ -8,6 +8,9 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+# Caption highlight styles; clipper/captions.py renders each one.
+CAPTION_HIGHLIGHTS: tuple[str, ...] = ("outline", "shadow", "box", "none")
+
 # Hard per-platform duration caps, in seconds.
 PLATFORM_CAPS: dict[str, float] = {"tiktok": 60.0, "reels": 90.0, "shorts": 60.0}
 
@@ -59,8 +62,14 @@ class Config:
     render_width: int = 1080
     render_height: int = 1920
     video_crf: int = 23
-    burn_captions: bool = False
     ffmpeg_path: str | None = None
+
+    # captions (defaults must match the constants in clipper/captions.py)
+    burn_captions: bool = False
+    caption_font_size: int = 58
+    caption_margin_v: int = 300
+    caption_max_words: int = 4
+    caption_highlight: str = "outline"
 
     # transcript
     whisper_model: str = "tiny"
@@ -79,6 +88,14 @@ class Config:
             raise ValueError("MIN_CLIP_SECONDS cannot be larger than MAX_CLIP_SECONDS")
         if self.clips_per_video < 1:
             raise ValueError("CLIPS_PER_VIDEO must be at least 1")
+        if self.caption_highlight not in CAPTION_HIGHLIGHTS:
+            self.caption_highlight = "outline"
+        if self.caption_font_size < 8:
+            raise ValueError("CAPTION_FONT_SIZE must be at least 8")
+        if self.caption_margin_v < 0:
+            raise ValueError("CAPTION_MARGIN_V cannot be negative")
+        if not 1 <= self.caption_max_words <= 10:
+            raise ValueError("CAPTION_MAX_WORDS must be between 1 and 10")
 
     @property
     def llm_enabled(self) -> bool:
@@ -132,6 +149,10 @@ class Config:
             render_height=_env_int("RENDER_HEIGHT", 1920),
             video_crf=_env_int("VIDEO_CRF", 23),
             burn_captions=_env_bool("BURN_CAPTIONS", False),
+            caption_font_size=_env_int("CAPTION_FONT_SIZE", 58),
+            caption_margin_v=_env_int("CAPTION_MARGIN_V", 300),
+            caption_max_words=_env_int("CAPTION_MAX_WORDS", 4),
+            caption_highlight=os.getenv("CAPTION_HIGHLIGHT", "outline").strip().lower(),
             ffmpeg_path=os.getenv("FFMPEG_PATH") or None,
             whisper_model=os.getenv("WHISPER_MODEL", "tiny"),
             llm_api_key=os.getenv("LLM_API_KEY") or None,

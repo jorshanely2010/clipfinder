@@ -214,7 +214,9 @@ def _caption_assets(job: Job, clip: Clip, transcript: Transcript | None, cfg: Co
         job.add_log(f"Clip {clip.index}: no transcript available to burn in")
         yield None, None
         return
-    cues = build_cues(transcript, clip.start, clip.end)
+    cues = build_cues(
+        transcript, clip.start, clip.end, max_words=cfg.caption_max_words
+    )
     if not cues:
         job.add_log(f"Clip {clip.index}: no speech in this window to caption")
         yield None, None
@@ -227,6 +229,9 @@ def _caption_assets(job: Job, clip: Clip, transcript: Transcript | None, cfg: Co
             clip.start,
             width=cfg.render_width,
             height=cfg.render_height,
+            font_size=cfg.caption_font_size,
+            margin_v=cfg.caption_margin_v,
+            highlight=cfg.caption_highlight,
         )
         fonts_dir = directory / "fonts"
         fonts_dir.mkdir()

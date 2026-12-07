@@ -20,12 +20,23 @@ from .transcript import Transcript
 FONT_FILENAME = "DejaVuSans-Bold.ttf"
 FONT_PATH = Path(__file__).resolve().parent / "fonts" / FONT_FILENAME
 
+# Defaults; the config mirrors these as CAPTION_* settings.
 CAPTION_FONT_SIZE = 58
 CAPTION_MARGIN_V = 300  # pixels above the bottom edge, clear of platform UI
 MAX_WORDS = 4
-MAX_CHARS = 30
+MAX_CHARS = 30  # line-length cap at the default words per line
 MAX_SECONDS = 3.5
 MIN_SECONDS = 0.6
+
+# How the text is made legible against the video: (BorderStyle, Outline, Shadow).
+# "outline" is the default: white bold text with a heavy black edge and a drop shadow.
+CAPTION_HIGHLIGHT = "outline"
+HIGHLIGHT_STYLES: dict[str, tuple[int, int, int]] = {
+    "outline": (1, 4, 2),
+    "shadow": (1, 0, 4),
+    "box": (3, 3, 0),
+    "none": (1, 0, 0),
+}
 
 
 @dataclass(slots=True)
@@ -41,12 +52,16 @@ def build_cues(
     clip_end: float,
     *,
     max_words: int = MAX_WORDS,
-    max_chars: int = MAX_CHARS,
+    max_chars: int | None = None,
     max_seconds: float = MAX_SECONDS,
 ) -> list[CaptionCue]:
     """Caption lines for one clip, preferring word timings over cue timings."""
     if not transcript or clip_end <= clip_start:
         return []
+    if max_chars is None:
+        # Lines wrap on length too, so scale that cap with the configured
+        # words per line; the default of 4 still means 30 characters.
+        max_chars = MAX_CHARS * max(1, max_words) // MAX_WORDS
 
     words = [
         (max(start, clip_start), min(end, clip_end), text.strip())
@@ -128,6 +143,7 @@ def write_ass(
     height: int = 1920,
     font_size: int = CAPTION_FONT_SIZE,
     margin_v: int = CAPTION_MARGIN_V,
+    highlight: str = CAPTION_HIGHLIGHT,
 ) -> Path:
     """Write a single-clip ASS file with clip-relative timestamps."""
     header = (
@@ -142,8 +158,7 @@ def write_ass(
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, "
         "BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
         "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
-        f"Style: Cap,DejaVu Sans,{font_size},&H00FFFFFF,&H000000FF,&H00000000,&H80000000,"
-        f"-1,0,0,0,100,100,0,0,1,4,2,2,80,80,{margin_v},1\n"
+        f"Style: {_style_line(font_size, margin_v, highlight)}\n"
         "\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
@@ -156,6 +171,20 @@ def write_ass(
     destination = Path(destination)
     destination.write_text(header + "\n".join(lines) + "\n", encoding="utf-8")
     return destination
+
+
+def _style_line(font_size: int, margin_v: int, highlight: str) -> str:
+    """The V4+ style row, with the highlight style chosen by config."""
+    border, outline, shadow = HIGHLIGHT_STYLES.get(
+        highlight, HIGHLIGHT_STYLES[CAPTION_HIGHLIGHT]
+    )
+    # A translucent box needs a translucent edge and box colour; the outlined
+    # styles keep an opaque black edge over the default translucent shadow.
+    edge = "&H80000000" if highlight == "box" else "&H00000000"
+    return (
+        f"Cap,DejaVu Sans,{font_size},&H00FFFFFF,&H000000FF,{edge},&H80000000,"
+        f"-1,0,0,0,100,100,0,0,{border},{outline},{shadow},2,80,80,{margin_v},1"
+    )
 
 
 def _ass_timestamp(seconds: float) -> str:
