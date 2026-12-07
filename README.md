@@ -1,0 +1,268 @@
+# ClipFinder
+
+Paste a YouTube link (or upload a local video) and get short vertical 9:16 clips of its
+most clip-worthy moments, each with a score, a one-line rationale and its source timestamps.
+You review them in a small web UI — preview, trim, reject — then export the keepers for
+TikTok, Reels or Shorts.
+
+> **Clip only what you own or have permission to reuse**, and follow the platform's terms.
+> This project does not bypass DRM, paywalls, logins or other access controls.
+
+---
+
+## How it works
+
+```
+URL / file ─► ingest (yt-dlp or file) ─► transcript (captions, else speech-to-text)
+           ─► moment detection (3 signals blended) ─► boundary snapping ─► 9:16 render ─► review UI
+```
+
+**Moment detection** blends up to three independent signals and renormalises the weights over
+whichever signals exist, so the tool still works with no API key and on videos without a heatmap:
+
+| Signal | Weight | Source |
+| --- | --- | --- |
+| `heatmap` | 0.35 | YouTube "most replayed" curve (from yt-dlp's info JSON) |
+| `transcript_llm` | 0.45 | An OpenAI-compatible chat model reading the timestamped transcript |
+| `heuristics` | 0.20 | Laughter markers, exclamations, questions, intensity words, speech density |
+
+Candidate moments come from all three sources, are deduplicated (more than 40% overlap is a
+duplicate), spaced (target one per 60s, relaxed to 30s/0s only when the video is short) and
+capped at the requested clip count.
+
+**Boundaries** are chosen so a clip starts where a thought starts and ends after the payoff:
+
+1. the start snaps back to the beginning of the sentence it lands in (within 6s), else to a
+   word start or the end of a silence;
+2. the end snaps forward to the end of the payoff sentence (within 8s), plus a short tail when
+   the sentence contains laughter;
+3. the platform duration window is enforced by trimming the **front** only, so the punchline is
+   never lost; too-short windows are extended to the next sentence end;
+4. if a finished clip would still repeat more than 40% of an earlier one, its start is pushed
+   past that clip (or it is dropped when too little distinct material remains).
+
+**Rendering** uses ffmpeg (`scale=…:force_original_aspect_ratio=increase` + centre `crop`) to
+produce H.264/AAC MP4 at 1080×1920, 30 fps, `+faststart`. If no system ffmpeg is installed, the
+binary bundled with `imageio-ffmpeg` is used, so no root install is needed.
+
+---
+
+## Requirements
+
+- Python **3.11+**
+- `ffmpeg` on `PATH` (optional — `imageio-ffmpeg` ships a binary)
+- Python packages in `requirements.txt`
+- Optional: `faster-whisper` for videos without captions
+- Optional: an OpenAI-compatible LLM endpoint and key
+
+## Install
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+pip install faster-whisper          # optional transcript fallback
+cp .env.example .env                # then edit if you have an LLM key
+```
+
+`pip install -e .` is optional; it only adds a `clipper` console script (everything below works
+with `python -m clipper` from the repository root).
+
+Check the toolchain:
+
+```bash
+python -m clipper doctor
+python -m clipper doctor --check-url "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+```
+
+## Configuration
+
+All settings come from environment variables; a `.env` file in the project root is read at
+startup (already gitignored). See `.env.example`.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `LLM_API_KEY` | – | Enables the transcript-model signal. Without it the pipeline runs heatmap + heuristics only. |
+| `LLM_BASE_URL` | `https://api.openai.com/v1` | Any OpenAI-compatible `/chat/completions` endpoint. |
+| `LLM_MODEL` | `gpt-4o-mini` | Model name passed through to that endpoint. |
+| `LLM_TIMEOUT` | `60` | Seconds per request. |
+| `CLIPS_PER_VIDEO` | `3` | Default maximum clips per video (1–10 in the UI). |
+| `MIN_CLIP_SECONDS` | `12` | Shortest clip. |
+| `MAX_CLIP_SECONDS` | `45` | Longest clip, further capped by the platform profile. |
+| `PLATFORM` | `tiktok` | `tiktok` (60s cap), `reels` (90s), `shorts` (60s). |
+| `HEATMAP_WEIGHT` / `LLM_WEIGHT` / `HEURISTIC_WEIGHT` | `0.35` / `0.45` / `0.20` | Signal blend. |
+| `DATA_DIR` | `data` | Where job directories live. |
+| `WHISPER_MODEL` | `tiny` | faster-whisper model size. |
+| `FFMPEG_PATH` | – | Force a specific ffmpeg binary. |
+| `MAX_SOURCE_HEIGHT` | `720` | Download height cap for the source video. |
+| `YT_COOKIES_FILE` | – | Optional Netscape cookies file for videos that require sign-in. |
+| `KEEP_SOURCES` | `false` | Keep downloaded sources (CLI also has `--keep-sources`). |
+
+Keys are only read server-side; nothing is exposed to the browser and `.env` is gitignored.
+
+---
+
+## Usage
+
+### CLI
+
+```bash
+# YouTube
+python -m clipper clip "https://www.youtube.com/watch?v=VIDEO_ID" --clips 3 --platform tiktok
+
+# Local file, copy the results somewhere convenient
+python -m clipper clip ./talk.mp4 --clips 3 --out ./output
+
+# Machine-readable
+python -m clipper clip ./talk.mp4 --json
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--clips N` | Maximum clips (1–10). |
+| `--platform tiktok\|reels\|shorts` | Duration cap profile. |
+| `--out DIR` | Copy finished clips into `DIR`. |
+| `--keep-sources` | Keep the downloaded YouTube source in the job directory. |
+| `--json` | Print the job as JSON and silence progress output. |
+
+Each clip is printed with its source timestamps, blended score, contributing signals and
+rationale. The process exits non-zero when the job fails.
+
+### Web UI
+
+```bash
+python -m clipper serve --host 0.0.0.0 --port 8800
+# open http://localhost:8800
+```
+
+The page accepts a YouTube link **or** a video upload (with an optional `.vtt`/`.srt` sidecar),
+shows live progress, and then presents each clip with an inline 9:16 preview, its score,
+rationale, signal breakdown and boundary notes. You can trim a clip by editing its start/end and
+pressing **Re-cut**, **Reject** the ones you do not want, and **Export** the kept clips as a ZIP.
+
+API (all JSON except the clip files):
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/jobs` | Multipart form: `url` or `file`, optional `captions`, `platform`, `clips`. |
+| `GET /api/jobs/{id}` | Job status, log, clips and errors. |
+| `GET /api/jobs/{id}/clips/{clip_id}.mp4` | Rendered clip. |
+| `POST /api/jobs/{id}/clips/{clip_id}/adjust` | `{ "start": 12.0, "end": 30.0 }` → re-cut. |
+| `POST /api/jobs/{id}/clips/{clip_id}/reject` | `{ "rejected": true|false }`. |
+| `POST /api/jobs/{id}/export` | Zip the kept clips, returns a download URL. |
+
+Interactive API docs are at `/api/docs`.
+
+### Output layout
+
+```
+data/jobs/<job-id>/
+  job.json              # status, transcript source, clips, scores, rationale, log
+  source.*              # downloaded or uploaded source (needed for re-cutting)
+  source*.vtt           # captions, when they existed
+  clips/clip_01.mp4     # 1080x1920 H.264/AAC
+  <job-id>-clips.zip    # after Export
+```
+
+The CLI deletes a downloaded YouTube source once the job finishes unless `--keep-sources` is
+passed; the web app keeps it so clips can be re-cut. Local files are read in place and never
+copied.
+
+---
+
+## Demo on a local sample
+
+YouTube is blocked from this cloud sandbox (datacenter IP → "Sign in to confirm you're not a
+bot"), so the end-to-end demo uses a synthetic 70s video whose captions carry the "speech":
+
+```bash
+python scripts/make_sample.py                      # samples/sample.mp4 + samples/sample.vtt
+python -m clipper clip samples/sample.mp4 --clips 3 --out demo-output
+```
+
+Actual output of that run on this machine:
+
+```
+Transcript: captions:sample.vtt (14 cues)
+Heatmap: 0 segment(s)
+No LLM_API_KEY set; using heatmap + heuristics only
+Clip 1: 1.00s-24.65s (23.6s), score 0.87
+Clip 2: 31.00s-44.00s (13.0s), score 0.83
+Clip 3: 44.00s-57.00s (13.0s), score 0.48
+```
+
+All three files are 1080×1920 (DAR 9:16), 30 fps, h264 + aac, durations inside the 12–45s
+window, and each boundary lands on a caption sentence edge.
+
+---
+
+## Tests
+
+```bash
+python -m pytest
+```
+
+Covers, with no network access:
+
+- URL validation across watch/youtu.be/shorts/embed/live/bare-ID shapes and rejects;
+- caption parsing (VTT/SRT, cue settings, markup, rolling auto-caption duplicates) and
+  sentence grouping;
+- signal blending/renormalisation, heatmap weighting, heuristic scoring, LLM JSON parsing
+  (fenced, bare list, invalid entries, non-JSON), de-duplication, spacing and caps;
+- boundary snapping: sentence alignment, laughter tail, front-only trimming, minimum-length
+  extension, duration invariants, silence/word fallbacks;
+- the pipeline against mocked ingest/transcript/render, including a failed ingest and a
+  quota-limited LLM (non-fatal);
+- the web API with a stubbed worker: create → poll → clip file → adjust → export → reject;
+- one real ffmpeg render asserting a 1080×1920 output.
+
+---
+
+## Errors
+
+Failures carry a code, a message and a hint (rendered in both CLI and UI); nothing crashes on
+bad input.
+
+| Code | Meaning |
+| --- | --- |
+| `invalid_url` | Not a YouTube video link (or no source provided). |
+| `video_unavailable` | Private, removed, age-restricted or region-locked video. |
+| `bot_check` | YouTube challenged the datacenter IP; use a normal connection or `YT_COOKIES_FILE`. |
+| `download_failed` | Network/yt-dlp failure; the log has the underlying message. |
+| `no_transcript` | No captions and no speech-to-text available (or no speech found). |
+| `video_too_short` | Shorter than `MIN_CLIP_SECONDS`. |
+| `no_candidates` | Nothing scored high enough to clip. |
+| `render_failed` | ffmpeg failed or the clip is invalid. |
+| `llm_unavailable` / `llm_quota` | The LLM signal failed; the job continues without it and logs that. |
+
+## Limitations
+
+- **YouTube bot checks.** From datacenter/VPN IPs YouTube often refuses downloads. Run from a
+  normal connection, or point `YT_COOKIES_FILE` at cookies for an account you may use. The
+  project deliberately does not implement IP rotation or other circumvention.
+- Clip selection is heuristic (plus an optional model). It is a review tool: watch the clips
+  before publishing.
+- Captions are not burned in; cropping is centred (no face tracking). Those were listed as
+  stretch goals and are not implemented.
+- English captions and English-oriented heuristics; other languages rely on the model signal.
+- Jobs live on local disk; there is no database, queue or multi-user isolation.
+
+## Project layout
+
+```
+clipper/
+  __main__.py     CLI: clip / serve / doctor
+  config.py       env + .env configuration, platform caps
+  errors.py       error taxonomy (code/message/hint)
+  youtube.py      URL validation
+  ingest.py       yt-dlp download or local file, error mapping
+  transcript.py   VTT/SRT parsing, transcription, sentence spans
+  detect.py       heatmap, heuristics, LLM signal, blending, selection
+  boundaries.py   sentence/silence/word snapping and duration window
+  render.py       ffmpeg probe, silence detection, 9:16 render, zip
+  pipeline.py     job orchestration
+  web/app.py      FastAPI endpoints
+  web/static/     single-page review UI
+scripts/make_sample.py  synthetic demo source
+tests/                  pytest suite
+```

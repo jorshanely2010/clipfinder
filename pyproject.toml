@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "clipper"
+version = "0.1.0"
+description = "Find the funniest, most replayable moments of a YouTube video and export them as vertical 9:16 clips."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "httpx>=0.27",
+    "python-dotenv>=1.0",
+    "python-multipart>=0.0.9",
+    "yt-dlp>=2024.1.1",
+    "imageio-ffmpeg>=0.5",
+]
+
+[project.optional-dependencies]
+stt = ["faster-whisper>=1.0"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+clipper = "clipper.__main__:main"
+
+[tool.setuptools]
+packages = ["clipper", "clipper.web"]
+
+[tool.setuptools.package-data]
+"clipper.web" = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = [
+    "slow: tests that really invoke ffmpeg",
+]

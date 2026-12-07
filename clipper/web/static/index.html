@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ClipFinder — vertical clips from YouTube</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2334d399'/%3E%3Cpath d='M13 10l10 6-10 6z' fill='%2306281c'/%3E%3C/svg%3E" />
+<style>
+  :root {
+    --bg: #0b0f14;
+    --panel: #121922;
+    --panel-2: #17212c;
+    --line: #24313f;
+    --text: #e6edf5;
+    --muted: #8ba0b5;
+    --accent: #34d399;
+    --accent-ink: #06281c;
+    --warn: #fbbf24;
+    --bad: #f87171;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: radial-gradient(1200px 600px at 15% -10%, #152a2a 0%, var(--bg) 55%) no-repeat, var(--bg);
+    color: var(--text); font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh;
+  }
+  a { color: var(--accent); }
+  header.top {
+    display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+    padding: 26px 28px 8px; max-width: 1180px; margin: 0 auto;
+  }
+  header.top h1 { font-size: 22px; margin: 0; letter-spacing: -0.02em; }
+  header.top .dot { color: var(--accent); }
+  header.top p { margin: 0; color: var(--muted); font-size: 13px; }
+  main { max-width: 1180px; margin: 0 auto; padding: 12px 28px 60px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+  .panel { padding: 20px; }
+  form#job-form { display: grid; gap: 16px; }
+  .tabs { display: inline-flex; background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 4px; }
+  .tabs button {
+    border: 0; background: transparent; color: var(--muted); padding: 7px 16px; border-radius: 999px;
+    font: inherit; font-size: 13px; cursor: pointer;
+  }
+  .tabs button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .field { display: grid; gap: 6px; }
+  .field label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  input[type="text"], input[type="number"], input[type="file"], select {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 10px; padding: 11px 13px; font: inherit; width: 100%;
+  }
+  input[type="file"] { padding: 9px; }
+  input:focus, select:focus { outline: 2px solid rgba(52, 211, 153, 0.35); outline-offset: 1px; }
+  .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; align-items: end; }
+  button.primary {
+    background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 10px;
+    padding: 12px 20px; font: inherit; font-weight: 700; cursor: pointer; justify-self: start;
+  }
+  button.primary:disabled { opacity: 0.55; cursor: not-allowed; }
+  button.ghost {
+    background: transparent; color: var(--text); border: 1px solid var(--line);
+    border-radius: 10px; padding: 9px 14px; font: inherit; font-size: 13px; cursor: pointer;
+  }
+  button.ghost:hover { border-color: var(--accent); color: var(--accent); }
+  button.danger:hover { border-color: var(--bad); color: var(--bad); }
+  .hidden { display: none !important; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  .notice {
+    margin-top: 18px; font-size: 12.5px; color: var(--muted); border-left: 3px solid var(--warn);
+    background: rgba(251, 191, 36, 0.06); padding: 10px 14px; border-radius: 8px;
+  }
+  #status { margin-top: 26px; }
+  #status-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: space-between; }
+  #status-head h2 { font-size: 17px; margin: 0; }
+  .pill { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .pill.running, .pill.queued { color: var(--warn); border-color: rgba(251, 191, 36, 0.45); }
+  .pill.ready { color: var(--accent); border-color: rgba(52, 211, 153, 0.45); }
+  .pill.failed { color: var(--bad); border-color: rgba(248, 113, 113, 0.5); }
+  .spinner {
+    width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(251,191,36,0.3);
+    border-top-color: var(--warn); animation: spin 0.8s linear infinite; display: inline-block;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .log {
+    margin: 14px 0 0; max-height: 190px; overflow: auto; background: #0a1219; border: 1px solid var(--line);
+    border-radius: 10px; padding: 12px 14px; font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: #9fb6c9; white-space: pre-wrap;
+  }
+  .error-box {
+    margin-top: 14px; border: 1px solid rgba(248, 113, 113, 0.5); background: rgba(248, 113, 113, 0.08);
+    border-radius: 10px; padding: 14px 16px;
+  }
+  .error-box strong { color: var(--bad); }
+  .clips { margin-top: 22px; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 18px; }
+  .clip { display: flex; flex-direction: column; overflow: hidden; }
+  .clip.rejected { opacity: 0.55; }
+  .video-wrap { background: #000; aspect-ratio: 9 / 16; max-height: 460px; display: flex; }
+  .video-wrap video { width: 100%; height: 100%; object-fit: contain; }
+  .clip-body { padding: 14px 16px 16px; display: grid; gap: 10px; }
+  .clip-head { display: flex; align-items: center; gap: 10px; }
+  .clip-head h3 { margin: 0; font-size: 15px; }
+  .score {
+    font: 700 12px/1 ui-monospace, monospace; padding: 6px 8px; border-radius: 8px;
+    background: rgba(139, 160, 181, 0.15); color: var(--muted);
+  }
+  .score.high { background: rgba(52, 211, 153, 0.16); color: var(--accent); }
+  .score.mid { background: rgba(251, 191, 36, 0.14); color: var(--warn); }
+  .dur { margin-left: auto; font: 12px/1 ui-monospace, monospace; color: var(--muted); }
+  .rationale { margin: 0; font-size: 13.5px; }
+  .times { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .times label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); display: grid; gap: 4px; }
+  .times input { padding: 8px 10px; font: 13px ui-monospace, monospace; }
+  .signals { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid var(--line); padding: 3px 7px; border-radius: 999px; }
+  .notes { margin: 0; font-size: 12px; color: var(--muted); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .clip-error { font-size: 12.5px; color: var(--bad); margin: 0; }
+  .export-bar { margin-top: 24px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  footer { max-width: 1180px; margin: 0 auto; padding: 0 28px 40px; color: var(--muted); font-size: 12px; }
+  code { background: var(--panel-2); padding: 1px 5px; border-radius: 5px; font-size: 12px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Clip<span class="dot">Finder</span></h1>
+  <p>Paste a YouTube link → review the best moments → download vertical 9:16 clips.</p>
+</header>
+
+<main>
+  <section class="card panel">
+    <form id="job-form">
+      <div class="tabs" role="tablist">
+        <button type="button" id="tab-url" role="tab" aria-selected="true">YouTube link</button>
+        <button type="button" id="tab-file" role="tab" aria-selected="false">Upload a file</button>
+      </div>
+
+      <div class="field" id="url-field">
+        <label for="url">Video link</label>
+        <input id="url" name="url" type="text" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" />
+      </div>
+
+      <div class="field hidden" id="file-field">
+        <label for="file">Video file</label>
+        <input id="file" name="file" type="file" accept="video/*,.mkv,.mp4,.mov,.webm" />
+        <label for="captions" style="margin-top:8px">Captions (optional .vtt/.srt sidecar)</label>
+        <input id="captions" name="captions" type="file" accept=".vtt,.srt,text/vtt" />
+      </div>
+
+      <div class="row">
+        <div class="field">
+          <label for="platform">Platform</label>
+          <select id="platform" name="platform">
+            <option value="tiktok">TikTok (60s cap)</option>
+            <option value="reels">Instagram Reels (90s cap)</option>
+            <option value="shorts">YouTube Shorts (60s cap)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="clips">Clips to find</label>
+          <input id="clips" name="clips" type="number" min="1" max="10" value="3" />
+        </div>
+        <button class="primary" id="submit" type="submit">Find clips</button>
+      </div>
+      <p class="small muted" id="cap-hint"></p>
+    </form>
+    <p class="notice">
+      Only clip videos you own or have permission to reuse, and follow the platform's terms.
+      This tool respects access controls: it will not download private, members-only, age-restricted or DRM-protected content.
+    </p>
+  </section>
+
+  <div class="error-box hidden" id="error-box"></div>
+
+  <section id="status" class="hidden">
+    <div id="status-head">
+      <h2>Job <span id="job-id" class="muted small"></span></h2>
+      <span id="job-pill" class="pill">queued</span>
+    </div>
+    <pre class="log" id="log"></pre>
+    <div id="clip-grid" class="clips"></div>
+    <div class="export-bar hidden" id="export-bar">
+      <button class="primary" id="export">Export kept clips (.zip)</button>
+      <a id="download" class="hidden" download>Download .zip</a>
+      <span class="small muted" id="export-hint"></span>
+    </div>
+  </section>
+</main>
+
+<footer>
+  ClipFinder trims and re-frames content; it does not store copies of your sources beyond the job directory in <code>data/jobs/</code>.
+</footer>
+
+<script>
+const $ = (sel, root = document) => root.querySelector(sel);
+const state = { jobId: null, timer: null, mode: "url", busy: false, gridSignature: null };
+
+function showError(message, hint) {
+  const box = $("#error-box");
+  box.innerHTML = "";
+  const strong = document.createElement("strong");
+  strong.textContent = message;
+  box.appendChild(strong);
+  if (hint) {
+    const p = document.createElement("p");
+    p.className = "small muted";
+    p.textContent = hint;
+    box.appendChild(p);
+  }
+  box.classList.remove("hidden");
+}
+
+function clearError() { $("#error-box").classList.add("hidden"); }
+
+async function api(path, options = {}) {
+  const response = await fetch(path, options);
+  let data = null;
+  try { data = await response.json(); } catch (err) { data = null; }
+  if (!response.ok) {
+    const error = (data && data.error) || { message: (data && data.detail) || `Request failed (${response.status})` };
+    const exc = new Error(error.message || "Request failed");
+    exc.hint = error.hint;
+    throw exc;
+  }
+  return data;
+}
+
+function switchMode(mode) {
+  state.mode = mode;
+  $("#tab-url").setAttribute("aria-selected", String(mode === "url"));
+  $("#tab-file").setAttribute("aria-selected", String(mode === "file"));
+  $("#url-field").classList.toggle("hidden", mode !== "url");
+  $("#file-field").classList.toggle("hidden", mode !== "file");
+}
+
+$("#tab-url").addEventListener("click", () => switchMode("url"));
+$("#tab-file").addEventListener("click", () => switchMode("file"));
+
+$("#job-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (state.busy) return;
+  clearError();
+  const form = new FormData();
+  form.set("platform", $("#platform").value);
+  form.set("clips", $("#clips").value || "3");
+  if (state.mode === "url") {
+    const url = $("#url").value.trim();
+    if (!url) { showError("Paste a YouTube link first."); return; }
+    form.set("url", url);
+  } else {
+    const file = $("#file").files[0];
+    if (!file) { showError("Choose a video file first."); return; }
+    form.set("file", file);
+    const captions = $("#captions").files[0];
+    if (captions) form.set("captions", captions);
+  }
+
+  state.busy = true;
+  $("#submit").disabled = true;
+  $("#submit").textContent = "Starting…";
+  try {
+    const job = await api("/api/jobs", { method: "POST", body: form });
+    state.jobId = job.id;
+    state.gridSignature = null;
+    history.replaceState(null, "", `#${job.id}`);
+    $("#status").classList.remove("hidden");
+    renderJob(job);
+    startPolling();
+  } catch (err) {
+    showError(err.message, err.hint);
+  } finally {
+    state.busy = false;
+    $("#submit").disabled = false;
+    $("#submit").textContent = "Find clips";
+  }
+});
+
+function startPolling() {
+  stopPolling();
+  state.timer = setInterval(async () => {
+    if (!state.jobId) return;
+    try {
+      const job = await api(`/api/jobs/${state.jobId}`);
+      renderJob(job);
+      if (job.status === "ready" || job.status === "failed") stopPolling();
+    } catch (err) {
+      stopPolling();
+      showError(err.message, err.hint);
+    }
+  }, 1200);
+}
+function stopPolling() { if (state.timer) clearInterval(state.timer); state.timer = null; }
+
+async function loadJob(id) {
+  state.jobId = id;
+  state.gridSignature = null;
+  $("#status").classList.remove("hidden");
+  try {
+    const job = await api(`/api/jobs/${id}`);
+    renderJob(job);
+    if (job.status === "queued" || job.status === "running") startPolling();
+  } catch (err) {
+    showError(err.message, err.hint);
+  }
+}
+
+function renderJob(job) {
+  $("#job-id").textContent = job.id;
+  const pill = $("#job-pill");
+  pill.className = `pill ${job.status}`;
+  const running = job.status === "running" || job.status === "queued";
+  pill.innerHTML = running
+    ? `<span class="spinner"></span> ${job.status}`
+    : job.status;
+
+  $("#log").textContent = (job.log || []).join("\n");
+  $("#log").scrollTop = $("#log").scrollHeight;
+
+  if (job.error) showError(job.error.message, job.error.hint); else clearError();
+
+  // Rebuilding the cards reloads their <video> elements, so only do it when
+  // the clips actually changed (new render, re-cut, reject).
+  const signature = JSON.stringify(
+    (job.clips || []).map((c) => [c.id, c.status, c.start, c.end, c.rejected, c.file, c.error])
+  );
+  if (signature !== state.gridSignature) {
+    state.gridSignature = signature;
+    const container = $("#clip-grid");
+    container.innerHTML = "";
+    (job.clips || []).forEach((clip) => container.appendChild(clipCard(job, clip)));
+  }
+
+  const kept = (job.clips || []).filter((c) => c.status === "rendered" && !c.rejected).length;
+  $("#export-bar").classList.toggle("hidden", job.status !== "ready" || (job.clips || []).length === 0);
+  $("#export-hint").textContent = `${kept} clip(s) kept`;
+}
+
+function clipCard(job, clip) {
+  const card = document.createElement("article");
+  card.className = "clip card" + (clip.rejected ? " rejected" : "");
+
+  const videoWrap = document.createElement("div");
+  videoWrap.className = "video-wrap";
+  if (clip.status === "rendered" && clip.file) {
+    const video = document.createElement("video");
+    video.controls = true;
+    video.preload = "metadata";
+    video.playsInline = true;
+    video.src = `/api/jobs/${job.id}/clips/${clip.id}.mp4?v=${clip.start}-${clip.end}`;
+    videoWrap.appendChild(video);
+  } else {
+    const p = document.createElement("p");
+    p.className = "muted small";
+    p.style.padding = "16px";
+    p.textContent = clip.status === "failed" ? "Render failed" : "Rendering…";
+    videoWrap.appendChild(p);
+  }
+  card.appendChild(videoWrap);
+
+  const body = document.createElement("div");
+  body.className = "clip-body";
+
+  const head = document.createElement("div");
+  head.className = "clip-head";
+  const badge = document.createElement("span");
+  const score = Number(clip.score || 0);
+  badge.className = "score " + (score >= 0.7 ? "high" : score >= 0.45 ? "mid" : "");
+  badge.textContent = score.toFixed(2);
+  badge.title = "Blended score (heatmap + transcript model + heuristics)";
+  const title = document.createElement("h3");
+  title.textContent = `Clip ${clip.index}`;
+  const dur = document.createElement("span");
+  dur.className = "dur";
+  dur.textContent = `${Number(clip.end - clip.start).toFixed(1)}s`;
+  head.append(badge, title, dur);
+  body.appendChild(head);
+
+  const rationale = document.createElement("p");
+  rationale.className = "rationale";
+  rationale.textContent = clip.rationale || "No rationale";
+  body.appendChild(rationale);
+
+  const times = document.createElement("div");
+  times.className = "times";
+  const startLabel = document.createElement("label");
+  startLabel.textContent = "Start (s)";
+  const startInput = document.createElement("input");
+  startInput.type = "number"; startInput.step = "0.05"; startInput.min = "0";
+  startInput.value = Number(clip.start).toFixed(2);
+  startLabel.appendChild(startInput);
+  const endLabel = document.createElement("label");
+  endLabel.textContent = "End (s)";
+  const endInput = document.createElement("input");
+  endInput.type = "number"; endInput.step = "0.05"; endInput.min = "0";
+  endInput.value = Number(clip.end).toFixed(2);
+  endLabel.appendChild(endInput);
+  times.append(startLabel, endLabel);
+  body.appendChild(times);
+
+  const signals = document.createElement("div");
+  signals.className = "signals";
+  const labels = { heatmap: "most replayed", transcript_llm: "transcript model", heuristics: "delivery" };
+  Object.entries(clip.signals || {}).forEach(([key, value]) => {
+    if (value === null || value === undefined) return;
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    chip.textContent = `${labels[key] || key} ${Number(value).toFixed(2)}`;
+    signals.appendChild(chip);
+  });
+  body.appendChild(signals);
+
+  if (clip.error) {
+    const err = document.createElement("p");
+    err.className = "clip-error";
+    err.textContent = clip.error;
+    body.appendChild(err);
+  } else if (clip.notes && clip.notes.length) {
+    const notes = document.createElement("p");
+    notes.className = "notes";
+    notes.textContent = clip.notes.join(" · ");
+    body.appendChild(notes);
+  }
+
+  const actions = document.createElement("div");
+  actions.className = "actions";
+  const cut = document.createElement("button");
+  cut.type = "button"; cut.className = "ghost"; cut.textContent = "Re-cut";
+  cut.addEventListener("click", async () => {
+    cut.disabled = true; cut.textContent = "Cutting…";
+    try {
+      const updated = await api(`/api/jobs/${job.id}/clips/${clip.id}/adjust`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ start: Number(startInput.value), end: Number(endInput.value) }),
+      });
+      renderJob(updated);
+    } catch (err) {
+      showError(err.message, err.hint);
+      cut.disabled = false; cut.textContent = "Re-cut";
+    }
+  });
+  const toggle = document.createElement("button");
+  toggle.type = "button"; toggle.className = "ghost danger";
+  toggle.textContent = clip.rejected ? "Keep" : "Reject";
+  toggle.addEventListener("click", async () => {
+    try {
+      const updated = await api(`/api/jobs/${job.id}/clips/${clip.id}/reject`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rejected: !clip.rejected }),
+      });
+      renderJob(updated);
+    } catch (err) { showError(err.message, err.hint); }
+  });
+  actions.append(cut, toggle);
+  body.appendChild(actions);
+
+  card.appendChild(body);
+  return card;
+}
+
+$("#export").addEventListener("click", async () => {
+  if (!state.jobId) return;
+  const button = $("#export");
+  button.disabled = true; button.textContent = "Packaging…";
+  try {
+    const result = await api(`/api/jobs/${state.jobId}/export`, { method: "POST" });
+    const link = $("#download");
+    link.href = result.url;
+    link.download = result.filename || "clips.zip";
+    link.textContent = "Download .zip";
+    link.classList.remove("hidden");
+  } catch (err) {
+    showError(err.message, err.hint);
+  } finally {
+    button.disabled = false; button.textContent = "Export kept clips (.zip)";
+  }
+});
+
+const linkedJob = location.hash.replace("#", "");
+if (/^[a-f0-9]{12}$/.test(linkedJob)) loadJob(linkedJob);
+window.addEventListener("hashchange", () => {
+  const id = location.hash.replace("#", "");
+  if (/^[a-f0-9]{12}$/.test(id) && id !== state.jobId) loadJob(id);
+});
+
+api("/api/config").then((cfg) => {
+  const select = $("#platform");
+  select.value = cfg.default_platform;
+  select.addEventListener("change", updateHint);
+  $("#clips").max = 10;
+  function updateHint() {
+    const cap = cfg.platforms[select.value];
+    const parts = [`Clips run ${cfg.min_clip_seconds}s-${Math.min(cfg.max_clip_seconds, cap)}s for this platform.`];
+    parts.push(cfg.llm_enabled ? "Transcript model: on." : "Transcript model: off (no LLM_API_KEY) — using most-replayed + heuristics.");
+    parts.push(cfg.whisper_available ? "Speech-to-text fallback: on." : "Speech-to-text fallback: not installed.");
+    $("#cap-hint").textContent = parts.join(" ");
+  }
+  updateHint();
+}).catch(() => {});
+</script>
+</body>
+</html>

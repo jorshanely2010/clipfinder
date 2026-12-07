@@ -1,0 +1,268 @@
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+import clipper.pipeline as pipeline
+import clipper.web.app as webapp
+from clipper.config import Config
+import clipper.transcript as transcript_module
+from clipper.errors import BotCheckError, InvalidLocalFileError, LLMQuotaError, NoTranscriptError
+from clipper.ingest import IngestResult, classify_download_error, ingest_local
+from clipper.models import Clip, Job
+from clipper.pipeline import run_job
+from clipper.render import ffmpeg_exe, probe_duration, render_vertical_clip
+
+VIDEO_URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+
+
+def _fake_ingest(tmp_path: Path, duration: float = 60.0) -> IngestResult:
+    media = tmp_path / "job" / "source.mp4"
+    media.parent.mkdir(parents=True, exist_ok=True)
+    media.write_bytes(b"not a real video")
+    return IngestResult(
+        media=media,
+        duration=duration,
+        title="Test source",
+        heatmap=[
+            {"start_time": 14.0, "end_time": 23.0, "value": 0.95},
+            {"start_time": 40.0, "end_time": 50.0, "value": 0.7},
+        ],
+    )
+
+
+def _patch_io(monkeypatch, tmp_path, transcript, cfg, renders: list):
+    result = _fake_ingest(tmp_path, cfg.max_clip_seconds * 2)
+    monkeypatch.setattr(pipeline, "ingest_youtube", lambda *a, **k: result)
+    monkeypatch.setattr(pipeline, "load_transcript", lambda media, cfg_, extra=None: transcript)
+    monkeypatch.setattr(pipeline, "detect_silences", lambda *a, **k: [(3.0, 3.6), (25.0, 26.0)])
+
+    def fake_render(source, destination, start, end, cfg_):
+        Path(destination).parent.mkdir(parents=True, exist_ok=True)
+        Path(destination).write_bytes(b"mp4")
+        renders.append((start, end))
+        return Path(destination)
+
+    monkeypatch.setattr(pipeline, "render_vertical_clip", fake_render)
+    return result
+
+
+def test_run_job_produces_scored_reviewable_clips(tmp_path, cfg, sample_transcript, monkeypatch):
+    renders: list = []
+    _patch_io(monkeypatch, tmp_path, sample_transcript, cfg, renders)
+
+    job = Job(
+        id="a1b2c3d4e5f6",
+        source="youtube",
+        source_url=VIDEO_URL,
+        platform="tiktok",
+        clips_per_video=2,
+    )
+    job = run_job(job, cfg, tmp_path / "job", lambda _job: None)
+
+    assert job.status == "ready", job.error
+    assert len(job.clips) == 2
+    assert len(renders) == 2
+    assert job.transcript_source == "test"
+    assert job.source_duration == pytest.approx(cfg.max_clip_seconds * 2)
+
+    for clip in job.clips:
+        assert 0.0 <= clip.score <= 1.0
+        assert clip.rationale
+        assert clip.start < clip.end
+        assert cfg.min_clip_seconds - 0.01 <= clip.end - clip.start <= cfg.effective_max_seconds + 0.01
+        assert clip.status == "rendered"
+        assert clip.file and (tmp_path / "job" / "clips" / clip.file).exists()
+        assert clip.notes
+        assert set(clip.signals) == {"heatmap", "transcript_llm", "heuristics"}
+
+
+def test_run_job_records_ingest_failure(tmp_path, cfg, monkeypatch):
+    def boom(*_args, **_kwargs):
+        raise BotCheckError()
+
+    monkeypatch.setattr(pipeline, "ingest_youtube", boom)
+    job = Job(id="b1b2c3d4e5f6", source="youtube", source_url=VIDEO_URL)
+    job = run_job(job, cfg, tmp_path / "job", lambda _job: None)
+
+    assert job.status == "failed"
+    assert job.error is not None
+    assert job.error.code == "bot_check"
+    assert job.error.hint
+
+
+def test_llm_failure_does_not_break_the_job(tmp_path, cfg, sample_transcript, monkeypatch):
+    _patch_io(monkeypatch, tmp_path, sample_transcript, cfg, [])
+
+    def quota(*_args, **_kwargs):
+        raise LLMQuotaError()
+
+    monkeypatch.setattr(pipeline, "request_candidates", quota)
+    cfg = Config(
+        data_dir=cfg.data_dir,
+        clips_per_video=1,
+        min_clip_seconds=cfg.min_clip_seconds,
+        max_clip_seconds=cfg.max_clip_seconds,
+        llm_api_key="test-key",
+    )
+    job = run_job(Job(id="c1b2c3d4e5f6", source="youtube", source_url=VIDEO_URL), cfg, tmp_path / "job", lambda _j: None)
+
+    assert job.status == "ready", job.error
+    assert any("Skipping transcript model" in line for line in job.log)
+
+
+@pytest.mark.parametrize(
+    ("message", "code"),
+    [
+        (
+            "ERROR: [youtube] jNQXAC9IVRw: Sign in to confirm you're not a bot. Use --cookies",
+            "bot_check",
+        ),
+        ("ERROR: [youtube] xyz: Private video. Sign in if you've been granted access", "video_unavailable"),
+        ("ERROR: [youtube] xyz: Video unavailable", "video_unavailable"),
+        ("ERROR: [youtube] xyz: This video is not available in your country", "video_unavailable"),
+        ("ERROR: Unsupported URL: https://example.com", "invalid_url"),
+        ("ERROR: unable to download video data: HTTP Error 500", "download_failed"),
+    ],
+)
+def test_classify_download_error(message, code):
+    assert classify_download_error(message).code == code
+
+
+def test_missing_local_file_is_a_clear_error(tmp_path, cfg):
+    with pytest.raises(InvalidLocalFileError) as excinfo:
+        ingest_local(tmp_path / "nope.mp4", cfg)
+    assert excinfo.value.code == "invalid_local_file"
+    assert excinfo.value.hint
+
+
+def test_missing_transcript_reports_install_hint(tmp_path, cfg, monkeypatch):
+    def no_stt(*_args, **_kwargs):
+        raise NoTranscriptError()
+
+    monkeypatch.setattr(transcript_module, "transcribe_with_whisper", no_stt)
+    media = tmp_path / "clip.mp4"
+    media.write_bytes(b"x")
+    with pytest.raises(NoTranscriptError) as excinfo:
+        transcript_module.load_transcript(media, cfg)
+    assert "faster-whisper" in (excinfo.value.hint or "")
+
+
+def test_web_rejects_non_youtube_url(tmp_path):
+    client = TestClient(webapp.create_app(Config(data_dir=tmp_path / "data")))
+    response = client.post("/api/jobs", data={"url": "https://vimeo.com/12345"})
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_url"
+
+
+def test_web_requires_a_source(tmp_path):
+    client = TestClient(webapp.create_app(Config(data_dir=tmp_path / "data")))
+    response = client.post("/api/jobs", data={})
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_url"
+
+
+def test_web_job_lifecycle(tmp_path, monkeypatch):
+    def fake_run(job, cfg, job_dir, save):
+        job.status = "ready"
+        job.source_duration = 60.0
+        media = job_dir / "source.mp4"
+        media.write_bytes(b"source")
+        job.media_file = str(media)
+        (job_dir / "clips").mkdir(parents=True, exist_ok=True)
+        (job_dir / "clips" / "clip_01.mp4").write_bytes(b"fake-mp4")
+        job.clips = [
+            Clip(
+                id="clip-1",
+                index=1,
+                start=1.0,
+                end=15.0,
+                score=0.82,
+                rationale="a self-contained punchline",
+                status="rendered",
+                file="clip_01.mp4",
+            )
+        ]
+        job.add_log("stub job finished")
+        save(job)
+        return job
+
+    def fake_render(source, destination, start, end, cfg):
+        Path(destination).parent.mkdir(parents=True, exist_ok=True)
+        Path(destination).write_bytes(b"mp4")
+        return Path(destination)
+
+    monkeypatch.setattr(webapp, "run_job", fake_run)
+    monkeypatch.setattr(pipeline, "render_vertical_clip", fake_render)
+
+    client = TestClient(webapp.create_app(Config(data_dir=tmp_path / "data")))
+    created = client.post("/api/jobs", data={"url": "https://youtu.be/dQw4w9WgXcQ", "clips": "1"})
+    assert created.status_code == 200
+    job_id = created.json()["id"]
+    assert created.json()["source_url"] == VIDEO_URL
+
+    data = {}
+    for _ in range(100):
+        data = client.get(f"/api/jobs/{job_id}").json()
+        if data["status"] == "ready":
+            break
+        time.sleep(0.05)
+    assert data["status"] == "ready"
+    clip = data["clips"][0]
+
+    video = client.get(f"/api/jobs/{job_id}/clips/{clip['id']}.mp4")
+    assert video.status_code == 200
+    assert video.headers["content-type"].startswith("video/mp4")
+
+    adjusted = client.post(
+        f"/api/jobs/{job_id}/clips/{clip['id']}/adjust", json={"start": 2.0, "end": 14.0}
+    )
+    assert adjusted.status_code == 200
+    assert adjusted.json()["clips"][0]["start"] == 2.0
+
+    exported = client.post(f"/api/jobs/{job_id}/export")
+    assert exported.status_code == 200
+    assert exported.json()["url"].endswith("export.zip")
+    assert client.get(exported.json()["url"]).status_code == 200
+
+    rejected = client.post(f"/api/jobs/{job_id}/clips/{clip['id']}/reject", json={"rejected": True})
+    assert rejected.status_code == 200
+    assert rejected.json()["clips"][0]["rejected"] is True
+    assert client.post(f"/api/jobs/{job_id}/export").status_code == 400
+
+
+@pytest.mark.slow
+def test_real_render_makes_a_vertical_mp4(tmp_path, cfg):
+    source = tmp_path / "input.mp4"
+    subprocess.run(
+        [
+            ffmpeg_exe(),
+            "-hide_banner",
+            "-nostats",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x180:rate=30:duration=4",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=4",
+            "-shortest",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            str(source),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    output = render_vertical_clip(source, tmp_path / "out.mp4", 0.5, 3.0, cfg)
+    assert probe_duration(output) == pytest.approx(2.5, abs=0.35)
+    probe = subprocess.run([ffmpeg_exe(), "-hide_banner", "-i", str(output)], capture_output=True, text=True)
+    assert "1080x1920" in probe.stderr
