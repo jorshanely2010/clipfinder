@@ -125,7 +125,7 @@
     letter-spacing: 0.08em;
     color: var(--muted);
   }
-  input[type="text"], input[type="number"], input[type="file"], select {
+  input, select {
     background: var(--surface-3);
     color: var(--text);
     border: 1px solid var(--line);
@@ -158,16 +158,19 @@
   .row { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.7fr); gap: 12px; align-items: end; }
   .row #submit { grid-column: 1 / -1; min-height: 46px; }
 
+  button.primary, button.ghost {
+    font: inherit;
+    font-weight: 600;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
   button.primary {
     background: var(--accent);
     color: var(--accent-ink);
     border: 0;
-    border-radius: var(--radius-sm);
     padding: 12px 18px;
-    font: inherit;
     font-size: 0.92rem;
     font-weight: 700;
-    cursor: pointer;
     transition: background 160ms var(--ease), transform 120ms var(--ease);
   }
   button.primary:hover { background: var(--accent-hover); }
@@ -177,13 +180,9 @@
     background: var(--surface-2);
     color: var(--text);
     border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
     padding: 8px 13px;
     min-height: 36px;
-    font: inherit;
     font-size: 0.82rem;
-    font-weight: 600;
-    cursor: pointer;
     transition: border-color 160ms var(--ease), color 160ms var(--ease), background 160ms var(--ease);
   }
   button.ghost:hover { border-color: var(--accent); color: var(--accent); background: rgba(52, 211, 153, 0.06); }
@@ -432,20 +431,21 @@
 <script>
 const $ = (sel, root = document) => root.querySelector(sel);
 const state = { jobId: null, timer: null, mode: "url", busy: false, gridSignature: null };
+const SIGNAL_LABELS = { heatmap: "most replayed", transcript_llm: "transcript model", heuristics: "delivery" };
 
 function showError(message, hint) {
   $("#empty").classList.add("hidden");
   const box = $("#error-box");
-  box.innerHTML = "";
   const strong = document.createElement("strong");
   strong.textContent = message;
-  box.appendChild(strong);
+  const children = [strong];
   if (hint) {
     const p = document.createElement("p");
     p.className = "small muted";
     p.textContent = hint;
-    box.appendChild(p);
+    children.push(p);
   }
+  box.replaceChildren(...children);
   box.classList.remove("hidden");
   box.focus();
 }
@@ -559,20 +559,20 @@ function renderJob(job) {
 
   if (job.error) showError(job.error.message, job.error.hint); else clearError();
 
+  const clips = job.clips || [];
   // Rebuilding the cards reloads their <video> elements, so only do it when
   // the clips actually changed (new render, re-cut, reject).
   const signature = JSON.stringify(
-    (job.clips || []).map((c) => [c.id, c.status, c.start, c.end, c.rejected, c.file, c.error])
+    clips.map((c) => [c.id, c.status, c.start, c.end, c.rejected, c.file, c.error])
   );
   if (signature !== state.gridSignature) {
     state.gridSignature = signature;
     const container = $("#clip-grid");
-    container.innerHTML = "";
-    (job.clips || []).forEach((clip) => container.appendChild(clipCard(job, clip)));
+    container.replaceChildren(...clips.map((clip) => clipCard(job, clip)));
   }
 
-  const kept = (job.clips || []).filter((c) => c.status === "rendered" && !c.rejected).length;
-  $("#export-bar").classList.toggle("hidden", job.status !== "ready" || (job.clips || []).length === 0);
+  const kept = clips.filter((c) => c.status === "rendered" && !c.rejected).length;
+  $("#export-bar").classList.toggle("hidden", job.status !== "ready" || clips.length === 0);
   $("#export-hint").textContent = `${kept} clip(s) kept`;
 }
 
@@ -596,8 +596,6 @@ function clipCard(job, clip) {
     videoWrap.appendChild(video);
   } else {
     const p = document.createElement("p");
-    p.className = "muted small";
-    p.style.padding = "16px";
     p.textContent = clip.status === "failed" ? "Render failed" : "Rendering…";
     videoWrap.appendChild(p);
   }
@@ -647,12 +645,11 @@ function clipCard(job, clip) {
 
   const signals = document.createElement("div");
   signals.className = "signals";
-  const labels = { heatmap: "most replayed", transcript_llm: "transcript model", heuristics: "delivery" };
   Object.entries(clip.signals || {}).forEach(([key, value]) => {
     if (value === null || value === undefined) return;
     const chip = document.createElement("span");
     chip.className = "chip";
-    chip.textContent = `${labels[key] || key} ${Number(value).toFixed(2)}`;
+    chip.textContent = `${SIGNAL_LABELS[key] || key} ${Number(value).toFixed(2)}`;
     signals.appendChild(chip);
   });
   body.appendChild(signals);
@@ -727,11 +724,15 @@ $("#export").addEventListener("click", async () => {
   }
 });
 
-const linkedJob = location.hash.replace("#", "");
-if (/^[a-f0-9]{12}$/.test(linkedJob)) loadJob(linkedJob);
+function jobIdFromHash() {
+  const id = location.hash.slice(1);
+  return /^[a-f0-9]{12}$/.test(id) ? id : null;
+}
+const linkedJob = jobIdFromHash();
+if (linkedJob) loadJob(linkedJob);
 window.addEventListener("hashchange", () => {
-  const id = location.hash.replace("#", "");
-  if (/^[a-f0-9]{12}$/.test(id) && id !== state.jobId) loadJob(id);
+  const id = jobIdFromHash();
+  if (id && id !== state.jobId) loadJob(id);
 });
 
 api("/api/config").then((cfg) => {
