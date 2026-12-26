@@ -142,6 +142,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             "min_clip_seconds": cfg.min_clip_seconds,
             "max_clip_seconds": cfg.effective_max_seconds,
             "llm_enabled": cfg.llm_enabled,
+            "llm_skip": cfg.skip_llm,
             "whisper_available": whisper,
             "burn_captions": cfg.burn_captions,
         }

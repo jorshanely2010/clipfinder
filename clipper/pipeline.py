@@ -140,7 +140,9 @@ def _detect(job: Job, result: IngestResult, transcript: Transcript, cfg: Config)
     job.add_log(f"Heatmap: {len(heat_points)} segment(s)")
 
     llm_candidates: list[Candidate] = []
-    if cfg.llm_enabled:
+    if cfg.skip_llm:
+        job.add_log("Skipping transcript model: SKIP_LLM is set; using heatmap + heuristics only")
+    elif cfg.llm_enabled:
         try:
             llm_candidates = request_candidates(transcript, cfg)
             job.add_log(f"Transcript model: {len(llm_candidates)} moment(s)")

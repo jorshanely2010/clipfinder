@@ -180,7 +180,10 @@ def cmd_doctor(args) -> int:
     except ImportError:
         print('whisper not installed (optional): pip install faster-whisper "av<19"')
 
-    print(f"llm     {'configured (' + cfg.llm_model + ')' if cfg.llm_enabled else 'off (no LLM_API_KEY)'}")
+    if cfg.skip_llm:
+        print("llm     skipped (SKIP_LLM is set; any key is ignored)")
+    else:
+        print(f"llm     {'configured (' + cfg.llm_model + ')' if cfg.llm_enabled else 'off (no LLM_API_KEY)'}")
     print(f"caps    platform={cfg.platform} clip window={cfg.min_clip_seconds:.0f}-{cfg.effective_max_seconds:.0f}s")
     if cfg.yt_cookies_file:
         print(f"cookies {'found' if Path(cfg.yt_cookies_file).exists() else 'MISSING'}: {cfg.yt_cookies_file}")

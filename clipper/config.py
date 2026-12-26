@@ -79,6 +79,7 @@ class Config:
     llm_base_url: str = "https://api.openai.com/v1"
     llm_model: str = "gpt-4o-mini"
     llm_timeout: float = 60.0
+    skip_llm: bool = False  # SKIP_LLM=1: ignore the key and run without the model
 
     def __post_init__(self) -> None:
         self.data_dir = Path(self.data_dir)
@@ -99,7 +100,8 @@ class Config:
 
     @property
     def llm_enabled(self) -> bool:
-        return bool(self.llm_api_key)
+        """A key is set and SKIP_LLM has not turned the model off."""
+        return bool(self.llm_api_key) and not self.skip_llm
 
     @property
     def effective_max_seconds(self) -> float:
@@ -159,6 +161,7 @@ class Config:
             llm_base_url=os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/"),
             llm_model=os.getenv("LLM_MODEL", "gpt-4o-mini"),
             llm_timeout=_env_float("LLM_TIMEOUT", 60.0),
+            skip_llm=_env_bool("SKIP_LLM", False),
         )
         cfg.ensure_dirs()
         return cfg

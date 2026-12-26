@@ -266,6 +266,54 @@ def test_llm_failure_does_not_break_the_job(tmp_path, cfg, sample_transcript, mo
     assert any("Skipping transcript model" in line for line in job.log)
 
 
+def test_skip_llm_ignores_a_set_key(tmp_path, cfg, sample_transcript, monkeypatch):
+    _patch_io(monkeypatch, tmp_path, sample_transcript, cfg, [])
+
+    def must_not_call(*_args, **_kwargs):
+        raise AssertionError("the transcript model ran even though SKIP_LLM is set")
+
+    monkeypatch.setattr(pipeline, "request_candidates", must_not_call)
+    cfg = Config(
+        data_dir=cfg.data_dir,
+        clips_per_video=1,
+        min_clip_seconds=cfg.min_clip_seconds,
+        max_clip_seconds=cfg.max_clip_seconds,
+        llm_api_key="test-key",
+        skip_llm=True,
+    )
+    job = run_job(
+        Job(id="e2b2c3d4e5f6", source="youtube", source_url=VIDEO_URL),
+        cfg,
+        tmp_path / "job",
+        lambda _j: None,
+    )
+
+    assert job.status == "ready", job.error
+    assert any(line.endswith("SKIP_LLM is set; using heatmap + heuristics only") for line in job.log)
+    assert not any("Transcript model:" in line for line in job.log)
+    # The job really fell back to the other signals.
+    assert job.clips
+    assert all(not clip.signals.get("transcript_llm") for clip in job.clips)
+    assert any(clip.signals.get("heuristics") for clip in job.clips)
+
+
+def test_skip_llm_defaults_off_and_reads_the_environment(monkeypatch, tmp_path):
+    missing = tmp_path / "missing.env"
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    monkeypatch.delenv("SKIP_LLM", raising=False)
+    default = Config.load(env_file=missing)
+    assert default.skip_llm is False
+    assert default.llm_enabled is True
+
+    monkeypatch.setenv("SKIP_LLM", "1")
+    cfg = Config.load(env_file=missing)
+    assert cfg.skip_llm is True
+    # The key is still set, but the model is off.
+    assert cfg.llm_api_key == "test-key"
+    assert cfg.llm_enabled is False
+
+
 @pytest.mark.parametrize(
     ("message", "code"),
     [

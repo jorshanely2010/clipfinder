@@ -18,7 +18,9 @@ URL / file ─► ingest (yt-dlp or file) ─► transcript (captions, else spee
 ```
 
 **Moment detection** uses up to three signals and rescales their weights over the signals that
-exist. The tool works without an API key and on videos that have no heatmap.
+exist. The tool works without an API key and on videos that have no heatmap. `SKIP_LLM=1` turns
+the model off for a run even when a key is set. The job log then records
+`Skipping transcript model: ...` and the job uses the other signals.
 
 | Signal | Weight | Source |
 | --- | --- | --- |
@@ -101,6 +103,7 @@ startup and is gitignored. See `.env.example`.
 | `LLM_BASE_URL` | `https://api.openai.com/v1` | Any OpenAI-compatible `/chat/completions` endpoint. |
 | `LLM_MODEL` | `gpt-4o-mini` | Model name passed through to that endpoint. |
 | `LLM_TIMEOUT` | `60` | Seconds per request. |
+| `SKIP_LLM` | `0` | Set to `1` to skip the transcript model even when `LLM_API_KEY` is set. The job log then says the transcript model was skipped, and the job uses the heatmap and heuristics only. |
 | `CLIPS_PER_VIDEO` | `3` | Default maximum clips per video (1-10 in the UI). |
 | `MIN_CLIP_SECONDS` | `12` | Shortest clip. |
 | `MAX_CLIP_SECONDS` | `45` | Longest clip, further capped by the platform profile. |
@@ -274,7 +277,8 @@ Covers, with no network access:
 - boundary snapping: sentence alignment, laughter tail, front-only trimming, minimum-length
   extension, duration invariants, silence/word fallbacks;
 - the pipeline against mocked ingest, transcript and render, including a failed ingest, the
-  English-only subtitle request and a quota-limited LLM (non-fatal);
+  English-only subtitle request, a quota-limited LLM (non-fatal) and `SKIP_LLM` skipping the
+  model when a key is set;
 - caption cue building (word-timing chunks, clip clamping, ordering, cue-timing fallback),
   ASS output/escaping, every highlight style, the `CAPTION_*` settings and their defaults, the
   `BURN_CAPTIONS` flag, frame-width line wrapping at larger font sizes, and a real render that
