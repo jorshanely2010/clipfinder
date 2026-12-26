@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="#0a0e13" />
 <title>ClipFinder: vertical clips from YouTube</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2334d399'/%3E%3Cpath d='M13 10l10 6-10 6z' fill='%2306281c'/%3E%3C/svg%3E" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2334d399'/%3E%3Cpath d='M13 10l10 6-10 6z' fill='%2305271b'/%3E%3C/svg%3E" />
 <style>
   :root {
     color-scheme: dark;
@@ -30,6 +31,21 @@
   }
   * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
   html { -webkit-text-size-adjust: 100%; }
+  button, a, input, select, label { touch-action: manipulation; -webkit-tap-highlight-color: rgba(52, 211, 153, 0.16); }
+  .skip {
+    position: absolute;
+    left: 12px;
+    top: -64px;
+    z-index: 10;
+    padding: 10px 14px;
+    border-radius: var(--radius-sm);
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .skip:focus { top: 12px; }
+  .skip:hover { color: var(--accent-ink); text-decoration: underline; }
   body {
     margin: 0;
     min-height: 100vh;
@@ -53,7 +69,7 @@
   }
   .brand { display: flex; align-items: center; gap: 13px; }
   .mark { width: 38px; height: 38px; flex: none; display: block; }
-  header.top h1 { font-size: 1.32rem; font-weight: 700; letter-spacing: -0.02em; margin: 0; line-height: 1.15; }
+  header.top h1 { font-size: 1.32rem; font-weight: 700; letter-spacing: -0.02em; margin: 0; line-height: 1.15; text-wrap: balance; }
   header.top .dot { color: var(--accent); }
   header.top p { margin: 3px 0 0; color: var(--muted); font-size: 0.85rem; }
 
@@ -67,6 +83,9 @@
   }
   @media (min-width: 1000px) {
     main { grid-template-columns: 390px minmax(0, 1fr); gap: 32px; }
+  }
+  /* Sticky only when the viewport can show the whole panel, so it never hides focused controls. */
+  @media (min-width: 1000px) and (min-height: 680px) {
     .composer { position: sticky; top: 24px; }
   }
   .workspace { display: grid; gap: 16px; min-width: 0; }
@@ -97,7 +116,7 @@
     transition: background 160ms var(--ease), color 160ms var(--ease);
   }
   .tabs button:hover { color: var(--text); }
-  .tabs button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
+  .tabs button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
   .field { display: grid; gap: 6px; }
   .field label, .times label {
     font-size: 0.75rem;
@@ -197,14 +216,15 @@
     padding: 28px 26px;
     background: rgba(17, 24, 33, 0.55);
   }
-  .empty h2 { margin: 0 0 6px; font-size: 1rem; font-weight: 600; letter-spacing: -0.01em; }
-  .empty p { margin: 0; color: var(--muted); font-size: 0.88rem; line-height: 1.6; max-width: 54ch; }
+  .empty h2 { margin: 0 0 6px; font-size: 1rem; font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; }
+  .empty p { margin: 0; color: var(--muted); font-size: 0.88rem; line-height: 1.6; max-width: 54ch; text-wrap: pretty; }
 
   .error-box {
     border: 1px solid rgba(248, 113, 113, 0.42);
     background: rgba(248, 113, 113, 0.08);
     border-radius: var(--radius);
     padding: 14px 16px;
+    overflow-wrap: anywhere;
   }
   .error-box strong { color: #fca5a5; font-weight: 600; }
   .error-box p { margin: 4px 0 0; }
@@ -259,7 +279,7 @@
   .video-wrap > p { margin: auto; padding: 16px; color: var(--muted); font-size: 0.8rem; }
   .clip-body { padding: 14px 16px 16px; display: grid; gap: 11px; }
   .clip-head { display: flex; align-items: center; gap: 10px; }
-  .clip-head h3 { margin: 0; font-size: 0.95rem; font-weight: 600; }
+  .clip-head h3 { margin: 0; min-width: 0; font-size: 0.95rem; font-weight: 600; overflow-wrap: anywhere; text-wrap: balance; }
   .score {
     font: 700 12px/1 var(--mono);
     font-variant-numeric: tabular-nums;
@@ -274,7 +294,7 @@
   .score.high { background: rgba(52, 211, 153, 0.12); border-color: rgba(52, 211, 153, 0.5); color: var(--accent); }
   .score.mid { background: rgba(251, 191, 36, 0.1); border-color: rgba(251, 191, 36, 0.45); color: var(--warn); }
   .dur { margin-left: auto; font: 12px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); }
-  .rationale { margin: 0; font-size: 0.88rem; line-height: 1.5; }
+  .rationale { margin: 0; font-size: 0.88rem; line-height: 1.5; overflow-wrap: anywhere; text-wrap: pretty; }
   .times { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .times label { display: grid; gap: 5px; }
   .times input { padding: 8px 10px; font: 13px var(--mono); font-variant-numeric: tabular-nums; min-height: 36px; }
@@ -288,7 +308,7 @@
     padding: 5px 9px;
     border-radius: 999px;
   }
-  .notes { margin: 0; font-size: 0.76rem; line-height: 1.45; color: var(--muted); }
+  .notes { margin: 0; font-size: 0.76rem; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
   .clip-error { font-size: 0.8rem; line-height: 1.45; color: var(--bad); margin: 0; }
 
@@ -327,40 +347,41 @@
 </style>
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <div class="brand">
     <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#34d399"/><path d="M13 10l10 6-10 6z" fill="#05271b"/></svg>
     <div>
-      <h1>Clip<span class="dot">Finder</span></h1>
+      <h1 translate="no">Clip<span class="dot">Finder</span></h1>
       <p>Paste a YouTube link → review the best moments → download vertical 9:16 clips.</p>
     </div>
   </div>
 </header>
 
-<main>
+<main id="main">
   <section class="card panel composer">
     <form id="job-form">
-      <div class="tabs" role="tablist">
-        <button type="button" id="tab-url" role="tab" aria-selected="true">YouTube link</button>
-        <button type="button" id="tab-file" role="tab" aria-selected="false">Upload a file</button>
+      <div class="tabs" role="group" aria-label="Input mode">
+        <button type="button" id="tab-url" aria-pressed="true">YouTube Link</button>
+        <button type="button" id="tab-file" aria-pressed="false">Upload a File</button>
       </div>
 
       <div class="field" id="url-field">
         <label for="url">Video link</label>
-        <input id="url" name="url" type="text" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" spellcheck="false" />
+        <input id="url" name="url" type="text" placeholder="https://www.youtube.com/watch?v=…" inputmode="url" autocomplete="off" spellcheck="false" />
       </div>
 
       <div class="field hidden" id="file-field">
         <label for="file">Video file</label>
-        <input id="file" name="file" type="file" accept="video/*,.mkv,.mp4,.mov,.webm" />
+        <input id="file" name="file" type="file" accept="video/*,.mkv,.mp4,.mov,.webm" autocomplete="off" />
         <label for="captions" style="margin-top:8px">Captions (optional .vtt/.srt sidecar)</label>
-        <input id="captions" name="captions" type="file" accept=".vtt,.srt,text/vtt" />
+        <input id="captions" name="captions" type="file" accept=".vtt,.srt,text/vtt" autocomplete="off" />
       </div>
 
       <div class="row">
         <div class="field">
           <label for="platform">Platform</label>
-          <select id="platform" name="platform">
+          <select id="platform" name="platform" autocomplete="off">
             <option value="tiktok">TikTok (60s cap)</option>
             <option value="reels">Instagram Reels (90s cap)</option>
             <option value="shorts">YouTube Shorts (60s cap)</option>
@@ -368,25 +389,25 @@
         </div>
         <div class="field">
           <label for="clips">Clips to find</label>
-          <input id="clips" name="clips" type="number" min="1" max="10" value="3" />
+          <input id="clips" name="clips" type="number" min="1" max="10" value="3" inputmode="numeric" autocomplete="off" />
         </div>
-        <button class="primary" id="submit" type="submit">Find clips</button>
+        <button class="primary" id="submit" type="submit">Find Clips</button>
       </div>
       <p class="small muted" id="cap-hint"></p>
     </form>
     <p class="notice">
       <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 9v4.5M10 6.4v.2" stroke-linecap="round"/></svg>
-      <span>Only clip videos you own or have permission to reuse, and follow the platform's terms. This tool respects access controls: it will not download private, members-only, age-restricted or DRM-protected content.</span>
+      <span>Only clip videos you own or have permission to reuse, and follow the platform’s terms. This tool respects access controls: it will not download private, members-only, age-restricted or DRM-protected content.</span>
     </p>
   </section>
 
   <div class="workspace">
     <div class="empty" id="empty">
-      <h2>Your clips will appear here</h2>
+      <h2>Your Clips Will Appear Here</h2>
       <p>Paste a YouTube link or upload a video. ClipFinder scores the transcript, picks the strongest moments, renders 9:16 clips and lets you preview, trim, reject and export them.</p>
     </div>
 
-    <div class="error-box hidden" id="error-box"></div>
+    <div class="error-box hidden" id="error-box" role="alert" tabindex="-1"></div>
 
     <section id="status" class="hidden">
       <div id="status-head">
@@ -396,7 +417,7 @@
       <pre class="log" id="log"></pre>
       <div id="clip-grid" class="clips"></div>
       <div class="card export-bar hidden" id="export-bar">
-        <button class="primary" id="export">Export kept clips (.zip)</button>
+        <button class="primary" id="export">Export Kept Clips (.zip)</button>
         <a id="download" class="hidden" download>Download .zip</a>
         <span class="small muted" id="export-hint"></span>
       </div>
@@ -405,7 +426,7 @@
 </main>
 
 <footer>
-  ClipFinder trims and re-frames content; it does not store copies of your sources beyond the job directory in <code>data/jobs/</code>.
+  <span translate="no">ClipFinder</span> trims and re-frames content; it does not store copies of your sources beyond the job directory in <code translate="no">data/jobs/</code>.
 </footer>
 
 <script>
@@ -426,6 +447,7 @@ function showError(message, hint) {
     box.appendChild(p);
   }
   box.classList.remove("hidden");
+  box.focus();
 }
 
 function clearError() { $("#error-box").classList.add("hidden"); }
@@ -445,8 +467,8 @@ async function api(path, options = {}) {
 
 function switchMode(mode) {
   state.mode = mode;
-  $("#tab-url").setAttribute("aria-selected", String(mode === "url"));
-  $("#tab-file").setAttribute("aria-selected", String(mode === "file"));
+  $("#tab-url").setAttribute("aria-pressed", String(mode === "url"));
+  $("#tab-file").setAttribute("aria-pressed", String(mode === "file"));
   $("#url-field").classList.toggle("hidden", mode !== "url");
   $("#file-field").classList.toggle("hidden", mode !== "file");
 }
@@ -463,11 +485,11 @@ $("#job-form").addEventListener("submit", async (event) => {
   form.set("clips", $("#clips").value || "3");
   if (state.mode === "url") {
     const url = $("#url").value.trim();
-    if (!url) { showError("Paste a YouTube link first."); return; }
+    if (!url) { showError("Paste a YouTube link first."); $("#url").focus(); return; }
     form.set("url", url);
   } else {
     const file = $("#file").files[0];
-    if (!file) { showError("Choose a video file first."); return; }
+    if (!file) { showError("Choose a video file first."); $("#file").focus(); return; }
     form.set("file", file);
     const captions = $("#captions").files[0];
     if (captions) form.set("captions", captions);
@@ -489,7 +511,7 @@ $("#job-form").addEventListener("submit", async (event) => {
   } finally {
     state.busy = false;
     $("#submit").disabled = false;
-    $("#submit").textContent = "Find clips";
+    $("#submit").textContent = "Find Clips";
   }
 });
 
@@ -565,6 +587,7 @@ function clipCard(job, clip) {
     video.controls = true;
     video.preload = "metadata";
     video.playsInline = true;
+    video.setAttribute("aria-label", `Preview of clip ${clip.index}`);
     video.src = `/api/jobs/${job.id}/clips/${clip.id}.mp4?v=${clip.start}-${clip.end}`;
     // Show a still of the opening frame instead of a black box before play.
     video.addEventListener("loadedmetadata", () => {
@@ -609,12 +632,14 @@ function clipCard(job, clip) {
   startLabel.textContent = "Start (s)";
   const startInput = document.createElement("input");
   startInput.type = "number"; startInput.step = "0.05"; startInput.min = "0";
+  startInput.name = "start"; startInput.inputMode = "decimal"; startInput.autocomplete = "off";
   startInput.value = Number(clip.start).toFixed(2);
   startLabel.appendChild(startInput);
   const endLabel = document.createElement("label");
   endLabel.textContent = "End (s)";
   const endInput = document.createElement("input");
   endInput.type = "number"; endInput.step = "0.05"; endInput.min = "0";
+  endInput.name = "end"; endInput.inputMode = "decimal"; endInput.autocomplete = "off";
   endInput.value = Number(clip.end).toFixed(2);
   endLabel.appendChild(endInput);
   times.append(startLabel, endLabel);
@@ -666,6 +691,7 @@ function clipCard(job, clip) {
   toggle.type = "button"; toggle.className = "ghost danger";
   toggle.textContent = clip.rejected ? "Keep" : "Reject";
   toggle.addEventListener("click", async () => {
+    toggle.disabled = true;
     try {
       const updated = await api(`/api/jobs/${job.id}/clips/${clip.id}/reject`, {
         method: "POST",
@@ -674,6 +700,7 @@ function clipCard(job, clip) {
       });
       renderJob(updated);
     } catch (err) { showError(err.message, err.hint); }
+    finally { toggle.disabled = false; }
   });
   actions.append(cut, toggle);
   body.appendChild(actions);
@@ -696,7 +723,7 @@ $("#export").addEventListener("click", async () => {
   } catch (err) {
     showError(err.message, err.hint);
   } finally {
-    button.disabled = false; button.textContent = "Export kept clips (.zip)";
+    button.disabled = false; button.textContent = "Export Kept Clips (.zip)";
   }
 });
 
