@@ -51,7 +51,7 @@ def _print_job(job: Job, job_dir: Path) -> None:
         if job.error.hint:
             print(f"  hint: {job.error.hint}", file=sys.stderr)
         return
-    print(f"Job {job.id} — {job.status}")
+    print(f"Job {job.id}: {job.status}")
     if job.title:
         print(f"  source: {job.title}")
     print(f"  transcript: {job.transcript_source or 'n/a'}")
@@ -162,21 +162,21 @@ def cmd_doctor(args) -> int:
         exe = ffmpeg_exe(cfg)
         version = subprocess.run([exe, "-version"], capture_output=True, text=True, check=False)
         first = (version.stdout or version.stderr).splitlines()[0] if version.stdout or version.stderr else "?"
-        print(f"ffmpeg  ok — {first} ({exe})")
+        print(f"ffmpeg  ok: {first} ({exe})")
     except ClipperError as exc:
-        print(f"ffmpeg  MISSING — {exc.message} {exc.hint or ''}")
+        print(f"ffmpeg  MISSING: {exc.message} {exc.hint or ''}")
 
     try:
         import yt_dlp
 
         print(f"yt-dlp  {yt_dlp.version.__version__}")
     except ImportError:
-        print("yt-dlp  MISSING — pip install yt-dlp")
+        print("yt-dlp  MISSING: pip install yt-dlp")
 
     try:
         import faster_whisper  # noqa: F401
 
-        print(f"whisper ok — model {cfg.whisper_model}")
+        print(f"whisper ok: model {cfg.whisper_model}")
     except ImportError:
         print('whisper not installed (optional): pip install faster-whisper "av<19"')
 
@@ -202,10 +202,10 @@ def cmd_doctor(args) -> int:
         try:
             with yt_dlp.YoutubeDL(options) as ydl:
                 info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
-            print(f"\nurl check: ok — {info.get('title')} ({info.get('duration')}s)")
+            print(f"\nurl check ok: {info.get('title')} ({info.get('duration')}s)")
         except DownloadError as exc:
             err = classify_download_error(str(exc))
-            print(f"\nurl check: {err.code} — {err.message}")
+            print(f"\nurl check failed ({err.code}): {err.message}")
             if err.hint:
                 print(f"  hint: {err.hint}")
             return 1

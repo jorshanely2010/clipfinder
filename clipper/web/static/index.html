@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>ClipFinder — vertical clips from YouTube</title>
+<title>ClipFinder: vertical clips from YouTube</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2334d399'/%3E%3Cpath d='M13 10l10 6-10 6z' fill='%2306281c'/%3E%3C/svg%3E" />
 <style>
   :root {
@@ -492,7 +492,11 @@ api("/api/config").then((cfg) => {
   function updateHint() {
     const cap = cfg.platforms[select.value];
     const parts = [`Clips run ${cfg.min_clip_seconds}s-${Math.min(cfg.max_clip_seconds, cap)}s for this platform.`];
-    parts.push(cfg.llm_enabled ? "Transcript model: on." : "Transcript model: off (no LLM_API_KEY) — using most-replayed + heuristics.");
+    parts.push(
+      cfg.llm_enabled
+        ? "Transcript model: on."
+        : "Transcript model: off (no LLM_API_KEY), using most-replayed + heuristics."
+    );
     parts.push(cfg.whisper_available ? "Speech-to-text fallback: on." : "Speech-to-text fallback: not installed.");
     parts.push(cfg.burn_captions ? "Captions: burned in." : "Captions: off.");
     $("#cap-hint").textContent = parts.join(" ");
