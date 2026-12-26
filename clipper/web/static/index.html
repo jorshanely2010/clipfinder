@@ -491,8 +491,28 @@ function switchMode(mode) {
   $("#file-field").classList.toggle("hidden", mode !== "file");
 }
 
-$("#tab-url").addEventListener("click", () => switchMode("url"));
-$("#tab-file").addEventListener("click", () => switchMode("file"));
+// The hash can be "#url", "#file", "#url/<job>", "#file/<job>" or a bare
+// "#<job>" from older links, which means link mode.
+function readHash() {
+  const [first, second] = location.hash.slice(1).split("/");
+  let mode = "url";
+  let id = first;
+  if (first === "url" || first === "file") {
+    mode = first;
+    id = second || null;
+  }
+  return { mode, id: id && /^[a-f0-9]{12}$/.test(id) ? id : null };
+}
+
+function chooseMode(mode) {
+  switchMode(mode);
+  const { id } = readHash();
+  const hash = id ? `#${mode}/${id}` : `#${mode}`;
+  if (location.hash !== hash) location.hash = hash;
+}
+
+$("#tab-url").addEventListener("click", () => chooseMode("url"));
+$("#tab-file").addEventListener("click", () => chooseMode("file"));
 $("#url").addEventListener("input", () => setFieldError("url", ""));
 $("#file").addEventListener("change", () => setFieldError("file", ""));
 
@@ -523,7 +543,7 @@ $("#job-form").addEventListener("submit", async (event) => {
     const job = await api("/api/jobs", { method: "POST", body: form });
     state.jobId = job.id;
     state.gridSignature = null;
-    history.replaceState(null, "", `#${job.id}`);
+    history.replaceState(null, "", `#${state.mode}/${job.id}`);
     $("#status").classList.remove("hidden");
     renderJob(job);
     startPolling();
@@ -745,16 +765,13 @@ $("#export").addEventListener("click", async () => {
   }
 });
 
-function jobIdFromHash() {
-  const id = location.hash.slice(1);
-  return /^[a-f0-9]{12}$/.test(id) ? id : null;
-}
-const linkedJob = jobIdFromHash();
-if (linkedJob) loadJob(linkedJob);
-window.addEventListener("hashchange", () => {
-  const id = jobIdFromHash();
+function applyHash() {
+  const { mode, id } = readHash();
+  switchMode(mode);
   if (id && id !== state.jobId) loadJob(id);
-});
+}
+applyHash();
+window.addEventListener("hashchange", applyHash);
 
 api("/api/config").then((cfg) => {
   const select = $("#platform");
