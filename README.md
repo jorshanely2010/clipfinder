@@ -195,8 +195,9 @@ copied.
 
 ## Demo on a local sample
 
-YouTube is blocked from this cloud sandbox (datacenter IP → "Sign in to confirm you're not a
-bot"), so the end-to-end demo uses a synthetic 70s video whose captions carry the "speech":
+The synthetic 70s sample below needs no network. Real runs on a YouTube video and on a speech
+clip are listed after it. YouTube is still unreliable from datacenter IPs (it sometimes answers
+"Sign in to confirm you're not a bot"):
 
 ```bash
 python scripts/make_sample.py                      # samples/sample.mp4 + samples/sample.vtt
@@ -222,6 +223,38 @@ window, and each boundary lands on a caption sentence edge. The captioned run lo
 `burning in 6 caption cue(s)` and produces a 23.6s 1080×1920 clip with white outlined captions
 bottom-centre (this sample has cue timings only, so it exercises the fallback path).
 
+### Verified real runs
+
+Run on 2026-12-26 in this Linux sandbox.
+
+**Real YouTube video** — `python -m clipper clip "https://www.youtube.com/watch?v=dQw4w9WgXcQ" --clips 1 --out demo-real`:
+
+```
+Source ready: 213.0s
+Transcript: captions:source.en-orig.vtt (43 cues)
+Heatmap: 100 segment(s)
+No LLM_API_KEY set; using heatmap + heuristics only
+Clip 1: 32.87s-56.54s (23.7s), score 0.29
+Rendered clip_01.mp4 (23.7s, 9:16)
+  signals: heatmap=0.23, heuristics=0.39
+```
+
+**Real speech, no captions** — `faster-whisper` (model `tiny`, with `av<19`) on a 27s video whose
+audio is four public LibriSpeech sample clips, with `BURN_CAPTIONS=1`:
+
+```
+Transcript: whisper:tiny
+Clip 1: 0.58s-20.03s (19.4s), score 0.11
+Clip 1: burning in 14 caption cue(s)
+```
+
+That run produced 54 word timings, 4 words per caption line (the widest line measured 813 px of
+the 920 px safe width), and the burned frame at 7.0s shows `ladled out in thick,`, which matches
+its 6.96–8.20s cue.
+
+**Not verified here:** the LLM signal against a live endpoint (no key was used in the sandbox),
+and videos that need a signed-in account.
+
 ---
 
 ## Tests
@@ -239,8 +272,8 @@ Covers, with no network access:
   (fenced, bare list, invalid entries, non-JSON), de-duplication, spacing and caps;
 - boundary snapping: sentence alignment, laughter tail, front-only trimming, minimum-length
   extension, duration invariants, silence/word fallbacks;
-- the pipeline against mocked ingest/transcript/render, including a failed ingest and a
-  quota-limited LLM (non-fatal);
+- the pipeline against mocked ingest/transcript/render, including a failed ingest, the
+  English-only subtitle request and a quota-limited LLM (non-fatal);
 - caption cue building (word-timing chunks, clip clamping, ordering, cue-timing fallback),
   ASS output/escaping, every highlight style, the `CAPTION_*` settings and their defaults, the
   `BURN_CAPTIONS` flag, frame-width line wrapping at larger font sizes, and a real render that
