@@ -66,7 +66,8 @@ and are removed after each render.
   built with libass, which both system builds and the bundled binary are)
 - Python packages in `requirements.txt`
 - No font install needed: captions use the bundled DejaVu Sans Bold (`THIRD_PARTY_LICENSES.md`)
-- Optional: `faster-whisper` for videos without captions
+- Optional: `faster-whisper` for videos without captions — install it with `av<19`; av 19 breaks
+  faster-whisper 1.2.1 audio decoding
 - Optional: an OpenAI-compatible LLM endpoint and key
 
 ## Install
@@ -75,7 +76,7 @@ and are removed after each render.
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-pip install faster-whisper          # optional transcript fallback
+pip install faster-whisper "av<19"  # optional transcript fallback (av 19 breaks faster-whisper 1.2.1)
 cp .env.example .env                # then edit if you have an LLM key
 ```
 

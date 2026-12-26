@@ -6,4 +6,4 @@ python-multipart>=0.0.9
 yt-dlp>=2024.1.1
 imageio-ffmpeg>=0.5
 # optional transcript fallback (used when a video has no captions)
-# faster-whisper>=1.0
+# faster-whisper>=1.0 "av<19"   (av 19 breaks faster-whisper 1.2.1 audio decoding)

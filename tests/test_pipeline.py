@@ -333,6 +333,8 @@ def test_missing_transcript_reports_install_hint(tmp_path, cfg, monkeypatch):
     with pytest.raises(NoTranscriptError) as excinfo:
         transcript_module.load_transcript(media, cfg)
     assert "faster-whisper" in (excinfo.value.hint or "")
+    # av 19 breaks faster-whisper 1.2.1, so the hint carries the working pin.
+    assert "av<19" in (excinfo.value.hint or "")
 
 
 def test_web_rejects_non_youtube_url(tmp_path):

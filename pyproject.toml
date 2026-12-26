@@ -19,7 +19,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-stt = ["faster-whisper>=1.0"]
+# av 19 removed the metadata_errors argument faster-whisper 1.2.1 passes to
+# av.open, so audio decoding fails at import time; keep av on 18.x.
+stt = ["faster-whisper>=1.0", "av<19"]
 dev = ["pytest>=8.0"]
 
 [project.scripts]

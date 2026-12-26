@@ -233,7 +233,7 @@ def transcribe_with_whisper(media_path: Path, cfg: Config) -> Transcript:
     except ImportError as exc:
         raise NoTranscriptError(
             "The video has no captions and speech-to-text is not installed.",
-            hint="Install the optional fallback with: pip install faster-whisper",
+            hint='Install the optional fallback with: pip install faster-whisper "av<19"',
         ) from exc
 
     try:

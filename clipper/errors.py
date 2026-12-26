@@ -83,7 +83,7 @@ class NoTranscriptError(ClipperError):
         message: str = "No transcript is available for this video.",
         hint: str | None = (
             "The video has no captions and speech-to-text is not installed. "
-            "Install it with: pip install faster-whisper"
+            'Install it with: pip install faster-whisper "av<19"'
         ),
     ):
         super().__init__(message, hint)

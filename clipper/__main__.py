@@ -178,7 +178,7 @@ def cmd_doctor(args) -> int:
 
         print(f"whisper ok — model {cfg.whisper_model}")
     except ImportError:
-        print("whisper not installed (optional): pip install faster-whisper")
+        print('whisper not installed (optional): pip install faster-whisper "av<19"')
 
     print(f"llm     {'configured (' + cfg.llm_model + ')' if cfg.llm_enabled else 'off (no LLM_API_KEY)'}")
     print(f"caps    platform={cfg.platform} clip window={cfg.min_clip_seconds:.0f}-{cfg.effective_max_seconds:.0f}s")
