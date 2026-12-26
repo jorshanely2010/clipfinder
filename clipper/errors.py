@@ -121,6 +121,16 @@ class NoCandidatesError(ClipperError):
         super().__init__(message, hint)
 
 
+class FileTooLargeError(ClipperError):
+    code = "file_too_large"
+
+    def __init__(self, name: str, size_mb: float, limit_mb: int):
+        super().__init__(
+            f"{name} is {size_mb:.1f} MB, larger than the {limit_mb} MB upload limit.",
+            hint="Pick a smaller file, or raise MAX_UPLOAD_MB and restart the server.",
+        )
+
+
 class InvalidClipTimesError(ClipperError):
     code = "invalid_clip_times"
 

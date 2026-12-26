@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import tempfile
 import threading
 import uuid
@@ -24,7 +23,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from ..config import PLATFORM_CAPS, Config
-from ..errors import ClipperError, InvalidLocalFileError, InvalidURLError
+from ..errors import ClipperError, FileTooLargeError, InvalidLocalFileError, InvalidURLError
 from ..ingest import MEDIA_SUFFIXES
 from ..models import Job
 from ..pipeline import adjust_clip, export_job, run_job
@@ -101,6 +100,24 @@ def _error_response(exc: ClipperError, status: int = 400) -> JSONResponse:
     return JSONResponse({"error": exc.to_dict()}, status_code=status)
 
 
+def _copy_limited(source, target: Path, max_bytes: int, name: str, limit_mb: int) -> None:
+    """Copy an upload in chunks and stop once it passes max_bytes."""
+    written = 0
+    try:
+        with target.open("wb") as handle:
+            while True:
+                chunk = source.read(1024 * 1024)
+                if not chunk:
+                    break
+                written += len(chunk)
+                if written > max_bytes:
+                    raise FileTooLargeError(name, written / (1024 * 1024), limit_mb)
+                handle.write(chunk)
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+
+
 def _safe_name(name: str | None) -> str:
     base = Path(name or "upload.mp4").name
     base = re.sub(r"[^A-Za-z0-9._-]+", "_", base).strip("._") or "upload.mp4"
@@ -175,6 +192,16 @@ def create_app(cfg: Config | None = None) -> FastAPI:
 
     @app.post("/api/jobs")
     async def create_job(request: Request) -> dict:
+        max_bytes = cfg.max_upload_mb * 1024 * 1024
+        # Refuse an oversized body before parsing it into a temp file. The
+        # slack covers the form fields and room for one video plus one caption.
+        declared = request.headers.get("content-length")
+        if declared and declared.isdigit() and int(declared) > 2 * max_bytes + 1024 * 1024:
+            return _error_response(
+                FileTooLargeError("The upload", int(declared) / (1024 * 1024), cfg.max_upload_mb),
+                status=413,
+            )
+
         # Accept both multipart (the browser) and urlencoded form posts (curl).
         form = await request.form()
         url = str(form.get("url") or "").strip()
@@ -193,6 +220,13 @@ def create_app(cfg: Config | None = None) -> FastAPI:
                     hint="Paste a youtube.com/youtu.be link, or choose a file to upload.",
                 )
             )
+
+        for part in (upload, captions):
+            if part is not None and part.size is not None and part.size > max_bytes:
+                return _error_response(
+                    FileTooLargeError(part.filename or "The file", part.size / (1024 * 1024), cfg.max_upload_mb),
+                    status=413,
+                )
 
         platform = str(form.get("platform") or cfg.platform).strip().lower()
         if platform not in PLATFORM_CAPS:
@@ -224,16 +258,23 @@ def create_app(cfg: Config | None = None) -> FastAPI:
                 return _error_response(exc)
             target = job_dir / "input" / name
             target.parent.mkdir(parents=True, exist_ok=True)
-            with target.open("wb") as handle:
-                shutil.copyfileobj(upload.file, handle)
+            try:
+                _copy_limited(upload.file, target, max_bytes, name, cfg.max_upload_mb)
+            except ClipperError as exc:
+                return _error_response(exc, status=413)
             job.filename = name
 
             if captions is not None:
                 suffix = Path(captions.filename).suffix.lower()
                 if suffix in {".vtt", ".srt"}:
                     caption_target = target.with_suffix(suffix)
-                    with caption_target.open("wb") as handle:
-                        shutil.copyfileobj(captions.file, handle)
+                    caption_name = Path(captions.filename or "captions").name
+                    try:
+                        _copy_limited(
+                            captions.file, caption_target, max_bytes, caption_name, cfg.max_upload_mb
+                        )
+                    except ClipperError as exc:
+                        return _error_response(exc, status=413)
                     job.add_log(f"Sidecar captions attached: {caption_target.name}")
 
         job.add_log(f"Queued as a {platform} job, {clip_count} clip(s) max")

@@ -422,42 +422,6 @@ def test_job_store_saves_from_two_threads_at_once(tmp_path):
     assert [p.name for p in store.job_dir(job_id).iterdir()] == ["job.json"]
 
 
-def test_web_rejects_changes_while_job_is_running(tmp_path, monkeypatch):
-    release = threading.Event()
-    started = threading.Event()
-
-    def slow_run(job, cfg, job_dir, save):
-        job.status = "running"
-        job.add_log("working")
-        save(job)
-        started.set()
-        release.wait(10)
-        job.status = "ready"
-        save(job)
-        return job
-
-    monkeypatch.setattr(webapp, "run_job", slow_run)
-    client = TestClient(webapp.create_app(Config(data_dir=tmp_path / "data")))
-    created = client.post("/api/jobs", data={"url": VIDEO_URL, "clips": "1"})
-    job_id = created.json()["id"]
-    assert started.wait(5)
-
-    assert client.get(f"/api/jobs/{job_id}").json()["status"] == "running"
-    adjust = client.post(f"/api/jobs/{job_id}/clips/clip-1/adjust", json={"start": 2.0, "end": 10.0})
-    reject = client.post(f"/api/jobs/{job_id}/clips/clip-1/reject", json={"rejected": True})
-    export = client.post(f"/api/jobs/{job_id}/export")
-    for response in (adjust, reject, export):
-        assert response.status_code == 409
-        assert "running" in response.json()["detail"]
-
-    release.set()
-    for _ in range(100):
-        if client.get(f"/api/jobs/{job_id}").json()["status"] == "ready":
-            break
-        time.sleep(0.05)
-    assert client.get(f"/api/jobs/{job_id}").json()["status"] == "ready"
-
-
 def test_web_adjust_rejects_nan_start(tmp_path, monkeypatch):
     def fake_run(job, cfg, job_dir, save):
         job.status = "ready"
@@ -501,6 +465,42 @@ def test_web_adjust_rejects_nan_start(tmp_path, monkeypatch):
     assert clip["status"] == "rendered"
 
 
+def test_web_rejects_changes_while_job_is_running(tmp_path, monkeypatch):
+    release = threading.Event()
+    started = threading.Event()
+
+    def slow_run(job, cfg, job_dir, save):
+        job.status = "running"
+        job.add_log("working")
+        save(job)
+        started.set()
+        release.wait(10)
+        job.status = "ready"
+        save(job)
+        return job
+
+    monkeypatch.setattr(webapp, "run_job", slow_run)
+    client = TestClient(webapp.create_app(Config(data_dir=tmp_path / "data")))
+    created = client.post("/api/jobs", data={"url": VIDEO_URL, "clips": "1"})
+    job_id = created.json()["id"]
+    assert started.wait(5)
+
+    assert client.get(f"/api/jobs/{job_id}").json()["status"] == "running"
+    adjust = client.post(f"/api/jobs/{job_id}/clips/clip-1/adjust", json={"start": 2.0, "end": 10.0})
+    reject = client.post(f"/api/jobs/{job_id}/clips/clip-1/reject", json={"rejected": True})
+    export = client.post(f"/api/jobs/{job_id}/export")
+    for response in (adjust, reject, export):
+        assert response.status_code == 409
+        assert "running" in response.json()["detail"]
+
+    release.set()
+    for _ in range(100):
+        if client.get(f"/api/jobs/{job_id}").json()["status"] == "ready":
+            break
+        time.sleep(0.05)
+    assert client.get(f"/api/jobs/{job_id}").json()["status"] == "ready"
+
+
 def test_web_rejects_non_youtube_url(tmp_path):
     client = TestClient(webapp.create_app(Config(data_dir=tmp_path / "data")))
     response = client.post("/api/jobs", data={"url": "https://vimeo.com/12345"})
@@ -513,6 +513,32 @@ def test_web_requires_a_source(tmp_path):
     response = client.post("/api/jobs", data={})
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "invalid_url"
+
+
+def test_web_rejects_uploads_over_the_size_limit(tmp_path):
+    client = TestClient(webapp.create_app(Config(data_dir=tmp_path / "data", max_upload_mb=1)))
+    too_big = b"x" * (1024 * 1024 + 10)
+
+    video = client.post(
+        "/api/jobs",
+        files={"file": ("huge.mp4", too_big, "video/mp4")},
+    )
+    assert video.status_code == 413
+    assert video.json()["error"]["code"] == "file_too_large"
+    assert "1 MB" in video.json()["error"]["message"]
+
+    captions = client.post(
+        "/api/jobs",
+        files={
+            "file": ("small.mp4", b"tiny", "video/mp4"),
+            "captions": ("huge.vtt", too_big, "text/vtt"),
+        },
+    )
+    assert captions.status_code == 413
+    assert captions.json()["error"]["code"] == "file_too_large"
+    # Nothing was queued or left behind.
+    jobs_dir = tmp_path / "data" / "jobs"
+    assert not jobs_dir.exists() or list(jobs_dir.iterdir()) == []
 
 
 def test_web_job_lifecycle(tmp_path, monkeypatch):

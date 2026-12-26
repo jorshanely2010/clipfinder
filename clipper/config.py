@@ -57,6 +57,7 @@ class Config:
     max_source_height: int = 720
     yt_cookies_file: Path | None = None
     keep_sources: bool = False
+    max_upload_mb: int = 2048  # web upload limit for one video or caption file
 
     # render
     render_width: int = 1080
@@ -97,6 +98,8 @@ class Config:
             raise ValueError("CAPTION_MARGIN_V cannot be negative")
         if not 1 <= self.caption_max_words <= 10:
             raise ValueError("CAPTION_MAX_WORDS must be between 1 and 10")
+        if self.max_upload_mb < 1:
+            raise ValueError("MAX_UPLOAD_MB must be at least 1")
 
     @property
     def llm_enabled(self) -> bool:
@@ -147,6 +150,7 @@ class Config:
             max_source_height=_env_int("MAX_SOURCE_HEIGHT", 720),
             yt_cookies_file=cookies_path,
             keep_sources=_env_bool("KEEP_SOURCES", False),
+            max_upload_mb=_env_int("MAX_UPLOAD_MB", 2048),
             render_width=_env_int("RENDER_WIDTH", 1080),
             render_height=_env_int("RENDER_HEIGHT", 1920),
             video_crf=_env_int("VIDEO_CRF", 23),

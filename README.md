@@ -120,6 +120,7 @@ startup and is gitignored. See `.env.example`.
 | `MAX_SOURCE_HEIGHT` | `720` | Download height cap for the source video. |
 | `YT_COOKIES_FILE` | not set | Optional Netscape cookies file for videos that require sign-in. |
 | `KEEP_SOURCES` | `false` | Keep downloaded sources (CLI also has `--keep-sources`). |
+| `MAX_UPLOAD_MB` | `2048` | Largest video or caption file the web UI accepts. A larger upload gets HTTP 413 with the `file_too_large` error. |
 
 Keys are read on the server only. Nothing is sent to the browser, and `.env` is gitignored.
 
@@ -277,8 +278,8 @@ Covers, with no network access:
 - boundary snapping: sentence alignment, laughter tail, front-only trimming, minimum-length
   extension, duration invariants, silence/word fallbacks;
 - the pipeline against mocked ingest, transcript and render, including a failed ingest, the
-  English-only subtitle request, a quota-limited LLM (non-fatal) and `SKIP_LLM` skipping the
-  model when a key is set;
+  English-only subtitle request, a quota-limited LLM (non-fatal), `SKIP_LLM` skipping the
+  model when a key is set, and the web upload size limit;
 - caption cue building (word-timing chunks, clip clamping, ordering, cue-timing fallback),
   ASS output/escaping, every highlight style, the `CAPTION_*` settings and their defaults, the
   `BURN_CAPTIONS` flag, frame-width line wrapping at larger font sizes, and a real render that
@@ -303,6 +304,7 @@ does not crash the app.
 | `video_too_short` | Shorter than `MIN_CLIP_SECONDS`. |
 | `no_candidates` | Nothing scored high enough to clip. |
 | `render_failed` | ffmpeg failed or the clip is invalid. |
+| `file_too_large` | A web upload is larger than `MAX_UPLOAD_MB`. |
 | `llm_unavailable` / `llm_quota` | The LLM signal failed; the job continues without it and logs that. |
 
 ## Limitations
