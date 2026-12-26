@@ -115,12 +115,14 @@ def choose_boundaries(
         if 0 <= sentence.end - end <= cfg.end_sentence_snap:
             snapped_end = sentence.end
             notes.append("end aligned to sentence")
-            # laughter/punchline tail: if the payoff sentence laughs, give it room
+            # laughter/punchline tail: if the payoff sentence laughs, give it
+            # room, but never past the start of the next sentence.
             if LAUGHTER_RE.search(sentence.text):
-                snapped_end = min(
-                    snapped_end + cfg.laughter_tail,
-                    sentences[index + 1].end if index + 1 < len(sentences) else snapped_end + cfg.laughter_tail,
-                )
+                tail_end = snapped_end + cfg.laughter_tail
+                if index + 1 < len(sentences):
+                    snapped_end = max(snapped_end, min(tail_end, sentences[index + 1].start))
+                else:
+                    snapped_end = tail_end
                 notes.append("laughter tail added")
     if snapped_end is None:
         snapped_end = _snap_end_forward(end, sentences, words, cfg.word_snap)

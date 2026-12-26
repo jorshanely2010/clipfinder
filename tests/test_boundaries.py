@@ -28,9 +28,27 @@ def test_end_snaps_forward_to_sentence_end():
 
 
 def test_laughter_gets_a_tail():
-    start, end, notes = choose_boundaries(10.0, 13.5, SENTENCES, [], [], CFG, source_duration=24.0)
+    sentences = [
+        Sentence(0.0, 12.0, "The whole thing exploded. [laughter]"),
+        Sentence(14.0, 19.0, "I could not believe it."),
+    ]
+    start, end, notes = choose_boundaries(2.0, 12.0, sentences, [], [], CFG, source_duration=24.0)
     assert "laughter tail added" in notes
-    assert end >= 14.5
+    assert end >= 12.9  # the full 1.2s tail fits before the next sentence at 14.0
+    assert end <= 14.0
+
+
+def test_laughter_tail_stops_at_the_next_sentence_start():
+    sentences = [
+        Sentence(0.0, 10.0, "And then the pot exploded. [laughter]"),
+        Sentence(10.6, 14.0, "I could not believe it."),
+    ]
+    start, end, notes = choose_boundaries(0.0, 10.0, sentences, [], [], CFG, source_duration=24.0)
+    assert "laughter tail added" in notes
+    # The next sentence starts 0.6s after the payoff, inside the 1.2s tail.
+    # The clip may only reach that start (plus the 0.15s pad), not run into it.
+    assert end >= 10.5
+    assert end <= 10.6 + CFG.pad + 0.01
 
 
 def test_long_clip_is_trimmed_from_the_front_only():
