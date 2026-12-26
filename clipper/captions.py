@@ -5,6 +5,10 @@ to clip-relative time, short chunks of words are shown one at a time, and the
 bundled DejaVu Sans Bold font is handed to ffmpeg so rendering also works on
 machines without any system fonts.
 
+Lines wrap on the rendered width as well as on a word and character count, so
+a larger CAPTION_FONT_SIZE breaks lines sooner instead of running the text off
+the side of the frame.
+
 When a transcript only has cue timings (YouTube captions, no speech-to-text),
 the cues themselves become the caption lines.
 """
@@ -27,6 +31,9 @@ MAX_WORDS = 4
 MAX_CHARS = 30  # line-length cap at the default words per line
 MAX_SECONDS = 3.5
 MIN_SECONDS = 0.6
+# Pixels free on each side of the frame, matching MarginL/MarginR in the ASS
+# style below. Caption lines are wrapped to stay inside this safe width.
+CAPTION_SIDE_MARGIN = 80
 
 # How the text is made legible against the video: (BorderStyle, Outline, Shadow).
 # "outline" is the default: white bold text with a heavy black edge and a drop shadow.
@@ -37,6 +44,38 @@ HIGHLIGHT_STYLES: dict[str, tuple[int, int, int]] = {
     "box": (3, 3, 0),
     "none": (1, 0, 0),
 }
+
+# Advance widths of the bundled DejaVu Sans Bold face, in thousandths of an em,
+# for ASCII 32..126 (read from the font's hmtx table). Rendering is
+# proportional, so a character count alone cannot say whether a line fits; these
+# measure the line instead. Characters outside ASCII use a wide fallback.
+_ADVANCE_THOUSANDTHS: tuple[int, ...] = (
+    348, 456, 521, 838, 696, 1002, 872, 306, 457, 457, 523, 838, 380, 415,
+    380, 365, 696, 696, 696, 696, 696, 696, 696, 696, 696, 696, 400, 400,
+    838, 838, 838, 580, 1000, 774, 762, 734, 830, 683, 683, 821, 837, 372,
+    372, 775, 637, 995, 837, 850, 733, 850, 770, 720, 682, 812, 774, 1103,
+    771, 724, 725, 457, 365, 457, 838, 500, 500, 675, 716, 593, 716, 678,
+    435, 716, 712, 343, 343, 665, 343, 1042, 712, 687, 716, 716, 493, 595,
+    478, 712, 652, 924, 645, 652, 582, 712, 365, 712, 838,
+)
+_FALLBACK_ADVANCE = 700
+
+
+def text_width(text: str, font_size: int) -> float:
+    """Approximate rendered width in pixels of one line of caption text."""
+    total = 0
+    for char in text:
+        code = ord(char)
+        if 32 <= code <= 126:
+            total += _ADVANCE_THOUSANDTHS[code - 32]
+        else:
+            total += _FALLBACK_ADVANCE
+    return total * font_size / 1000
+
+
+def caption_width_limit(frame_width: int) -> int:
+    """Widest caption line that stays inside the frame's side margins."""
+    return max(1, frame_width - 2 * CAPTION_SIDE_MARGIN)
 
 
 @dataclass(slots=True)
@@ -54,6 +93,8 @@ def build_cues(
     max_words: int = MAX_WORDS,
     max_chars: int | None = None,
     max_seconds: float = MAX_SECONDS,
+    font_size: int = CAPTION_FONT_SIZE,
+    frame_width: int = 1080,
 ) -> list[CaptionCue]:
     """Caption lines for one clip, preferring word timings over cue timings."""
     if not transcript or clip_end <= clip_start:
@@ -69,7 +110,14 @@ def build_cues(
         if end > clip_start and start < clip_end and text.strip()
     ]
     if words:
-        raw = _group_words(words, max_words, max_chars, max_seconds)
+        raw = _group_words(
+            words,
+            max_words,
+            max_chars,
+            max_seconds,
+            font_size=font_size,
+            max_width=caption_width_limit(frame_width),
+        )
     else:
         raw = [
             CaptionCue(max(seg.start, clip_start), min(seg.end, clip_end), seg.text)
@@ -84,7 +132,11 @@ def _group_words(
     max_words: int,
     max_chars: int,
     max_seconds: float,
+    *,
+    font_size: int,
+    max_width: float,
 ) -> list[CaptionCue]:
+    """Chunk words into caption lines that fit the frame at this font size."""
     cues: list[CaptionCue] = []
     chunk: list[tuple[float, float, str]] = []
 
@@ -98,8 +150,11 @@ def _group_words(
         if chunk:
             candidate = " ".join([w[2] for w in chunk] + [word[2]])
             too_long = len(chunk) >= max_words or len(candidate) > max_chars
+            # A line that would run past the frame edge starts a new one. A
+            # single word too wide for the frame still gets its own line.
+            too_wide = len(chunk) and text_width(candidate, font_size) > max_width
             too_slow = word[1] - chunk[0][0] > max_seconds
-            if too_long or too_slow:
+            if too_long or too_wide or too_slow:
                 flush()
         chunk.append(word)
     flush()
@@ -183,7 +238,8 @@ def _style_line(font_size: int, margin_v: int, highlight: str) -> str:
     edge = "&H80000000" if highlight == "box" else "&H00000000"
     return (
         f"Cap,DejaVu Sans,{font_size},&H00FFFFFF,&H000000FF,{edge},&H80000000,"
-        f"-1,0,0,0,100,100,0,0,{border},{outline},{shadow},2,80,80,{margin_v},1"
+        f"-1,0,0,0,100,100,0,0,{border},{outline},{shadow},2,"
+        f"{CAPTION_SIDE_MARGIN},{CAPTION_SIDE_MARGIN},{margin_v},1"
     )
 
 

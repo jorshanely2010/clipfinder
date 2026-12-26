@@ -13,7 +13,9 @@ from clipper.captions import (
     MAX_WORDS,
     CaptionCue,
     build_cues,
+    caption_width_limit,
     subtitles_filter,
+    text_width,
     write_ass,
 )
 from clipper.config import CAPTION_HIGHLIGHTS, Config
@@ -83,6 +85,42 @@ def test_cues_honour_configured_words_per_line():
     # setting really does fit more words rather than hitting the 4-word cap.
     wider = build_cues(word_transcript(), 10.0, 15.0, max_words=8)
     assert max(len(cue.text.split()) for cue in wider) > 4
+
+
+def test_default_line_breaks_are_unchanged():
+    # The default size must break lines exactly as it did before width-aware
+    # wrapping, since those lines already fit the frame.
+    cues = build_cues(word_transcript(), 10.0, 15.0)
+    assert [cue.text for cue in cues] == [
+        "we tried the pasta",
+        "hack and it exploded",
+        "loudly today",
+    ]
+
+
+def test_text_width_scales_with_font_size_and_letter_shape():
+    assert text_width("hello", 116) == pytest.approx(2 * text_width("hello", 58))
+    # Proportional text: a wide letter takes more room than a narrow one.
+    assert text_width("WWW", 58) > text_width("iii", 58)
+
+
+def test_cues_wrap_to_the_frame_width_at_big_font_sizes():
+    limit = caption_width_limit(1080)
+    assert limit == 1080 - 160
+
+    default = build_cues(word_transcript(), 10.0, 15.0)
+    big = build_cues(word_transcript(), 10.0, 15.0, font_size=140)
+    assert big
+    assert all(text_width(cue.text, 140) <= limit for cue in big)
+    # Bigger text means fewer words per line, not text off the frame edge.
+    assert len(big) > len(default)
+    assert " ".join(cue.text for cue in big) == " ".join(WORDS)
+
+
+def test_cues_keep_a_single_word_wider_than_the_frame(tmp_path):
+    # A word cannot be split, so it still gets its own line instead of vanishing.
+    cues = build_cues(word_transcript(), 10.0, 15.0, font_size=400)
+    assert " ".join(cue.text for cue in cues) == " ".join(WORDS)
 
 
 def test_write_ass_uses_clip_relative_times_and_output_resolution(tmp_path):

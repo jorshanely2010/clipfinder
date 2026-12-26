@@ -215,7 +215,12 @@ def _caption_assets(job: Job, clip: Clip, transcript: Transcript | None, cfg: Co
         yield None, None
         return
     cues = build_cues(
-        transcript, clip.start, clip.end, max_words=cfg.caption_max_words
+        transcript,
+        clip.start,
+        clip.end,
+        max_words=cfg.caption_max_words,
+        font_size=cfg.caption_font_size,
+        frame_width=cfg.render_width,
     )
     if not cues:
         job.add_log(f"Clip {clip.index}: no speech in this window to caption")

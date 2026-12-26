@@ -52,8 +52,10 @@ cue timings (YouTube captions, no speech-to-text) those cues are used instead. C
 by libass at 1080×1920 in the bundled DejaVu Sans Bold, white with a black outline and bottom-centre
 300px above the bottom edge, so they work even on machines with no system fonts. The size, margin,
 words per line and highlight style come from `CAPTION_FONT_SIZE`, `CAPTION_MARGIN_V`,
-`CAPTION_MAX_WORDS` and `CAPTION_HIGHLIGHT` (see the config table). The subtitle assets live in a
-temporary directory and are removed after each render.
+`CAPTION_MAX_WORDS` and `CAPTION_HIGHLIGHT` (see the config table). Lines also wrap to the frame
+width, measured with the bundled font's own letter widths, so a larger font size gives fewer words
+per line instead of text that runs past the edge. The subtitle assets live in a temporary directory
+and are removed after each render.
 
 ---
 
@@ -103,7 +105,7 @@ startup (already gitignored). See `.env.example`.
 | `MAX_CLIP_SECONDS` | `45` | Longest clip, further capped by the platform profile. |
 | `PLATFORM` | `tiktok` | `tiktok` (60s cap), `reels` (90s), `shorts` (60s). |
 | `BURN_CAPTIONS` | `0` | Burn the transcript into the rendered clips as captions. |
-| `CAPTION_FONT_SIZE` | `58` | Caption text size, in the 1080×1920 render space. Lines are not auto-wrapped, so very large sizes can overrun the frame width. |
+| `CAPTION_FONT_SIZE` | `58` | Caption text size, in the 1080×1920 render space. Lines wrap to the frame width, so larger sizes show fewer words per line. |
 | `CAPTION_MARGIN_V` | `300` | Pixels between the captions and the bottom edge (keeps clear of platform UI). |
 | `CAPTION_MAX_WORDS` | `4` | Words per caption line (1–10); the character cap scales with it. |
 | `CAPTION_HIGHLIGHT` | `outline` | How captions stand out: `outline` (black edge + shadow), `shadow`, `box` (translucent box), `none`. |
@@ -240,8 +242,8 @@ Covers, with no network access:
   quota-limited LLM (non-fatal);
 - caption cue building (word-timing chunks, clip clamping, ordering, cue-timing fallback),
   ASS output/escaping, every highlight style, the `CAPTION_*` settings and their defaults, the
-  `BURN_CAPTIONS` flag, and a real render that proves captioned pixels differ from an uncaptioned
-  render;
+  `BURN_CAPTIONS` flag, frame-width line wrapping at larger font sizes, and a real render that
+  proves captioned pixels differ from an uncaptioned render;
 - the web API with a stubbed worker: create → poll → clip file → adjust → export → reject;
 - one real ffmpeg render asserting a 1080×1920 output.
 
@@ -273,7 +275,8 @@ bad input.
   before publishing.
 - Captions are always white bold and bottom-centre; size, bottom margin, words per line and the
   highlight style are configurable (`CAPTION_*`), but there is no per-word highlighting, font
-  choice or colour control.
+  choice or colour control. Line wrapping needs word timings: transcripts that only have cue
+  timings use each cue as one line, as the source wrote it.
 - Cropping is centred (no face tracking).
 - English captions and English-oriented heuristics; other languages rely on the model signal.
 - Jobs live on local disk; there is no database, queue or multi-user isolation.

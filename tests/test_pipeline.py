@@ -9,7 +9,7 @@ import clipper.pipeline as pipeline
 import clipper.web.app as webapp
 from clipper.config import Config
 import clipper.transcript as transcript_module
-from clipper.captions import FONT_PATH as captions_font
+from clipper.captions import FONT_PATH as captions_font, caption_width_limit, text_width
 from clipper.errors import BotCheckError, InvalidLocalFileError, LLMQuotaError, NoTranscriptError
 from clipper.ingest import IngestResult, classify_download_error, ingest_local
 from clipper.models import Clip, Job
@@ -176,6 +176,60 @@ def test_run_job_uses_configured_words_per_line(tmp_path, monkeypatch):
     assert job.status == "ready", job.error
     assert lines
     assert max(len(line.rsplit(",", 1)[-1].split()) for line in lines) <= 2
+
+
+def test_run_job_wraps_captions_to_the_frame_width(tmp_path, monkeypatch):
+    cfg = Config(
+        data_dir=tmp_path / "data",
+        clips_per_video=1,
+        min_clip_seconds=10.0,
+        max_clip_seconds=45.0,
+        burn_captions=True,
+        caption_font_size=140,
+        caption_max_words=10,
+    )
+    phrase = "we tried the pasta hack and it exploded loudly today".split()
+    words = [
+        (4.0 + index * 0.5, 4.4 + index * 0.5, phrase[index % len(phrase)])
+        for index in range(72)
+    ]
+    transcript = Transcript(
+        segments=[Segment(start, end, text) for start, end, text in words],
+        words=words,
+        source="test",
+    )
+    result = _fake_ingest(tmp_path, 60.0)
+    monkeypatch.setattr(pipeline, "ingest_youtube", lambda *a, **k: result)
+    monkeypatch.setattr(pipeline, "load_transcript", lambda media, cfg_, extra=None: transcript)
+    monkeypatch.setattr(pipeline, "detect_silences", lambda *a, **k: [])
+    lines: list[str] = []
+
+    def fake_render(source, destination, start, end, cfg_, subtitle_file=None, fonts_dir=None):
+        Path(destination).parent.mkdir(parents=True, exist_ok=True)
+        Path(destination).write_bytes(b"mp4")
+        text = Path(subtitle_file).read_text(encoding="utf-8")
+        lines.extend(
+            line.rsplit(",", 1)[-1]
+            for line in text.splitlines()
+            if line.startswith("Dialogue:")
+        )
+        return Path(destination)
+
+    monkeypatch.setattr(pipeline, "render_vertical_clip", fake_render)
+
+    job = run_job(
+        Job(id="f1b2c3d4e5f6", source="youtube", source_url=VIDEO_URL, clips_per_video=1),
+        cfg,
+        tmp_path / "job",
+        lambda _j: None,
+    )
+
+    assert job.status == "ready", job.error
+    assert lines
+    # The configured size must reach the wrapper, so every line fits the frame.
+    limit = caption_width_limit(cfg.render_width)
+    assert all(text_width(line, cfg.caption_font_size) <= limit for line in lines)
+    assert any(len(line.split()) < 4 for line in lines)
 
 
 def test_run_job_records_ingest_failure(tmp_path, cfg, monkeypatch):
