@@ -121,6 +121,17 @@ class NoCandidatesError(ClipperError):
         super().__init__(message, hint)
 
 
+class InvalidClipTimesError(ClipperError):
+    code = "invalid_clip_times"
+
+    def __init__(
+        self,
+        message: str = "The clip start and end must be real numbers in seconds.",
+        hint: str | None = "Enter a start and an end time, for example 12.0 and 30.0.",
+    ):
+        super().__init__(message, hint)
+
+
 class RenderFailedError(ClipperError):
     code = "render_failed"
 

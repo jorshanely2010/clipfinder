@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import shutil
 import tempfile
 from contextlib import contextmanager
@@ -22,7 +23,7 @@ from .detect import (
     request_candidates,
     select,
 )
-from .errors import ClipperError, NoCandidatesError, RenderFailedError
+from .errors import ClipperError, InvalidClipTimesError, NoCandidatesError, RenderFailedError
 from .ingest import IngestResult, ingest_local, ingest_youtube
 from .models import Clip, Job, JobError
 from .render import detect_silences, render_vertical_clip, zip_files
@@ -300,9 +301,13 @@ def adjust_clip(job: Job, job_dir: Path, clip: Clip, start: float, end: float, c
             "The source video for this job is gone.",
             hint="Run the job again to re-cut it.",
         )
+    start = float(start)
+    end = float(end)
+    if not (math.isfinite(start) and math.isfinite(end)):
+        raise InvalidClipTimesError()
     duration = float(job.source_duration or 0.0)
-    start = max(0.0, float(start))
-    end = min(float(end), duration) if duration else float(end)
+    start = max(0.0, start)
+    end = min(end, duration) if duration else end
     if end - start < 1.0:
         raise RenderFailedError("The clip must be at least 1 second long.")
     if cfg.effective_max_seconds and end - start > cfg.effective_max_seconds + 0.01:

@@ -458,6 +458,49 @@ def test_web_rejects_changes_while_job_is_running(tmp_path, monkeypatch):
     assert client.get(f"/api/jobs/{job_id}").json()["status"] == "ready"
 
 
+def test_web_adjust_rejects_nan_start(tmp_path, monkeypatch):
+    def fake_run(job, cfg, job_dir, save):
+        job.status = "ready"
+        job.source_duration = 60.0
+        media = job_dir / "source.mp4"
+        media.write_bytes(b"source")
+        job.media_file = str(media)
+        job.clips = [
+            Clip(
+                id="clip-1",
+                index=1,
+                start=1.0,
+                end=15.0,
+                score=0.8,
+                status="rendered",
+                file="clip_01.mp4",
+            )
+        ]
+        save(job)
+        return job
+
+    monkeypatch.setattr(webapp, "run_job", fake_run)
+    client = TestClient(webapp.create_app(Config(data_dir=tmp_path / "data")))
+    job_id = client.post("/api/jobs", data={"url": VIDEO_URL, "clips": "1"}).json()["id"]
+    for _ in range(100):
+        if client.get(f"/api/jobs/{job_id}").json()["status"] == "ready":
+            break
+        time.sleep(0.05)
+
+    response = client.post(
+        f"/api/jobs/{job_id}/clips/clip-1/adjust",
+        content='{"start": NaN, "end": 20}',
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_clip_times"
+    # The clip was not touched: no re-cut from 0.0.
+    clip = client.get(f"/api/jobs/{job_id}").json()["clips"][0]
+    assert clip["start"] == 1.0
+    assert clip["end"] == 15.0
+    assert clip["status"] == "rendered"
+
+
 def test_web_rejects_non_youtube_url(tmp_path):
     client = TestClient(webapp.create_app(Config(data_dir=tmp_path / "data")))
     response = client.post("/api/jobs", data={"url": "https://vimeo.com/12345"})
