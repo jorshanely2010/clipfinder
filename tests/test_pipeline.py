@@ -422,6 +422,42 @@ def test_job_store_saves_from_two_threads_at_once(tmp_path):
     assert [p.name for p in store.job_dir(job_id).iterdir()] == ["job.json"]
 
 
+def test_web_rejects_changes_while_job_is_running(tmp_path, monkeypatch):
+    release = threading.Event()
+    started = threading.Event()
+
+    def slow_run(job, cfg, job_dir, save):
+        job.status = "running"
+        job.add_log("working")
+        save(job)
+        started.set()
+        release.wait(10)
+        job.status = "ready"
+        save(job)
+        return job
+
+    monkeypatch.setattr(webapp, "run_job", slow_run)
+    client = TestClient(webapp.create_app(Config(data_dir=tmp_path / "data")))
+    created = client.post("/api/jobs", data={"url": VIDEO_URL, "clips": "1"})
+    job_id = created.json()["id"]
+    assert started.wait(5)
+
+    assert client.get(f"/api/jobs/{job_id}").json()["status"] == "running"
+    adjust = client.post(f"/api/jobs/{job_id}/clips/clip-1/adjust", json={"start": 2.0, "end": 10.0})
+    reject = client.post(f"/api/jobs/{job_id}/clips/clip-1/reject", json={"rejected": True})
+    export = client.post(f"/api/jobs/{job_id}/export")
+    for response in (adjust, reject, export):
+        assert response.status_code == 409
+        assert "running" in response.json()["detail"]
+
+    release.set()
+    for _ in range(100):
+        if client.get(f"/api/jobs/{job_id}").json()["status"] == "ready":
+            break
+        time.sleep(0.05)
+    assert client.get(f"/api/jobs/{job_id}").json()["status"] == "ready"
+
+
 def test_web_rejects_non_youtube_url(tmp_path):
     client = TestClient(webapp.create_app(Config(data_dir=tmp_path / "data")))
     response = client.post("/api/jobs", data={"url": "https://vimeo.com/12345"})

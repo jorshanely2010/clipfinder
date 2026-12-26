@@ -6,9 +6,11 @@ or the binary bundled with `imageio-ffmpeg`, so no root install is required.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -127,6 +129,13 @@ def render_vertical_clip(
     exe = ffmpeg_exe(cfg)
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
+    # Render beside the target, then swap it in, so no reader ever sees a
+    # half-written clip.
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{destination.stem}.", suffix=destination.suffix or ".mp4", dir=destination.parent
+    )
+    os.close(fd)
+    tmp_output = Path(tmp_name)
 
     cmd = [
         exe,
@@ -163,15 +172,21 @@ def render_vertical_clip(
         "48000",
         "-movflags",
         "+faststart",
-        str(destination),
+        str(tmp_output),
     ]
-    result = _run(cmd, "ffmpeg render")
-    if result.returncode != 0 or not destination.exists() or destination.stat().st_size == 0:
-        tail = (result.stderr or "").strip().splitlines()[-6:]
-        raise RenderFailedError(
-            "Rendering the vertical clip failed.",
-            hint="ffmpeg said: " + (" | ".join(tail) if tail else "no output"),
-        )
+    try:
+        result = _run(cmd, "ffmpeg render")
+        done = result.returncode == 0 and tmp_output.exists() and tmp_output.stat().st_size > 0
+        if not done:
+            tail = (result.stderr or "").strip().splitlines()[-6:]
+            raise RenderFailedError(
+                "Rendering the vertical clip failed.",
+                hint="ffmpeg said: " + (" | ".join(tail) if tail else "no output"),
+            )
+        tmp_output.replace(destination)
+    except BaseException:
+        tmp_output.unlink(missing_ok=True)
+        raise
     return destination
 
 

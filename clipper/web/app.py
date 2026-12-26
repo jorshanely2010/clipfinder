@@ -134,6 +134,15 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Unknown job")
         return job
 
+    def _require_ready(job: Job) -> None:
+        # The worker still owns the clips while the job runs, so changes wait
+        # until it is done.
+        if job.status != "ready":
+            raise HTTPException(
+                status_code=409,
+                detail=f"The job is {job.status}; wait until it is ready.",
+            )
+
     def _clip(job: Job, clip_id: str):
         for clip in job.clips:
             if clip.id == clip_id:
@@ -250,6 +259,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     @app.post("/api/jobs/{job_id}/clips/{clip_id}/adjust")
     async def adjust(job_id: str, clip_id: str, body: AdjustBody) -> dict:
         job = _load(job_id)
+        _require_ready(job)
         clip = _clip(job, clip_id)
         try:
             await run_in_threadpool(adjust_clip, job, store.job_dir(job_id), clip, body.start, body.end, cfg)
@@ -261,6 +271,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     @app.post("/api/jobs/{job_id}/clips/{clip_id}/reject")
     def reject(job_id: str, clip_id: str, body: RejectBody) -> dict:
         job = _load(job_id)
+        _require_ready(job)
         clip = _clip(job, clip_id)
         clip.rejected = body.rejected
         job.add_log(f"Clip {clip.index} {'rejected' if body.rejected else 'restored'}")
@@ -270,6 +281,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     @app.post("/api/jobs/{job_id}/export")
     async def export(job_id: str) -> dict:
         job = _load(job_id)
+        _require_ready(job)
         try:
             archive = await run_in_threadpool(export_job, job, store.job_dir(job_id))
         except ClipperError as exc:
