@@ -155,6 +155,8 @@
   input::placeholder { color: #6f8499; }
   input:hover, select:hover { border-color: var(--line-strong); }
   input:focus-visible, select:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
+  input[aria-invalid="true"] { border-color: var(--bad); }
+  .field-error { margin: 0; color: var(--bad); font-size: 0.78rem; line-height: 1.45; }
   .row { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.7fr); gap: 12px; align-items: end; }
   .row #submit { grid-column: 1 / -1; min-height: 46px; }
 
@@ -367,12 +369,14 @@
 
       <div class="field" id="url-field">
         <label for="url">Video link</label>
-        <input id="url" name="url" type="text" placeholder="https://www.youtube.com/watch?v=…" inputmode="url" autocomplete="off" spellcheck="false" />
+        <input id="url" name="url" type="text" placeholder="https://www.youtube.com/watch?v=…" inputmode="url" autocomplete="off" spellcheck="false" aria-describedby="url-error" />
+        <p class="field-error hidden" id="url-error"></p>
       </div>
 
       <div class="field hidden" id="file-field">
         <label for="file">Video file</label>
-        <input id="file" name="file" type="file" accept="video/*,.mkv,.mp4,.mov,.webm" autocomplete="off" />
+        <input id="file" name="file" type="file" accept="video/*,.mkv,.mp4,.mov,.webm" autocomplete="off" aria-describedby="file-error" />
+        <p class="field-error hidden" id="file-error"></p>
         <label for="captions" style="margin-top:8px">Captions (optional .vtt/.srt sidecar)</label>
         <input id="captions" name="captions" type="file" accept=".vtt,.srt,text/vtt" autocomplete="off" />
       </div>
@@ -433,6 +437,20 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const state = { jobId: null, timer: null, mode: "url", busy: false, gridSignature: null };
 const SIGNAL_LABELS = { heatmap: "most replayed", transcript_llm: "transcript model", heuristics: "delivery" };
 
+function setFieldError(field, message) {
+  const input = field === "url" ? $("#url") : $("#file");
+  const box = $(`#${field}-error`);
+  box.textContent = message || "";
+  box.classList.toggle("hidden", !message);
+  if (message) input.setAttribute("aria-invalid", "true");
+  else input.removeAttribute("aria-invalid");
+}
+
+function clearFieldErrors() {
+  setFieldError("url", "");
+  setFieldError("file", "");
+}
+
 function showError(message, hint) {
   $("#empty").classList.add("hidden");
   const box = $("#error-box");
@@ -475,21 +493,24 @@ function switchMode(mode) {
 
 $("#tab-url").addEventListener("click", () => switchMode("url"));
 $("#tab-file").addEventListener("click", () => switchMode("file"));
+$("#url").addEventListener("input", () => setFieldError("url", ""));
+$("#file").addEventListener("change", () => setFieldError("file", ""));
 
 $("#job-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (state.busy) return;
   clearError();
+  clearFieldErrors();
   const form = new FormData();
   form.set("platform", $("#platform").value);
   form.set("clips", $("#clips").value || "3");
   if (state.mode === "url") {
     const url = $("#url").value.trim();
-    if (!url) { showError("Paste a YouTube link first."); $("#url").focus(); return; }
+    if (!url) { setFieldError("url", "Paste a YouTube link first."); $("#url").focus(); return; }
     form.set("url", url);
   } else {
     const file = $("#file").files[0];
-    if (!file) { showError("Choose a video file first."); $("#file").focus(); return; }
+    if (!file) { setFieldError("file", "Choose a video file first."); $("#file").focus(); return; }
     form.set("file", file);
     const captions = $("#captions").files[0];
     if (captions) form.set("captions", captions);
