@@ -284,6 +284,38 @@ def test_classify_download_error(message, code):
     assert classify_download_error(message).code == code
 
 
+def test_ingest_asks_only_for_plain_english_subtitles(tmp_path, cfg, monkeypatch):
+    import clipper.ingest as ingest_module
+
+    captured: dict = {}
+
+    class FakeYDL:
+        def __init__(self, options):
+            captured.update(options)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def extract_info(self, url, download=True):
+            (tmp_path / "source.mkv").write_bytes(b"media")
+            return {"duration": 90.0}
+
+    monkeypatch.setattr(ingest_module.yt_dlp, "YoutubeDL", FakeYDL)
+    monkeypatch.setattr(ingest_module, "probe_duration", lambda *a, **k: 90.0)
+
+    result = ingest_module.ingest_youtube(VIDEO_URL, cfg, tmp_path)
+
+    langs = captured["subtitleslangs"]
+    # A wildcard like "en.*" also pulls YouTube's auto-translated tracks
+    # (en-de-DE, en-ja, ...); one rate-limited track then kills the download.
+    assert not any("*" in lang for lang in langs)
+    assert "en" in langs and "en-orig" in langs
+    assert result.duration == 90.0
+
+
 def test_missing_local_file_is_a_clear_error(tmp_path, cfg):
     with pytest.raises(InvalidLocalFileError) as excinfo:
         ingest_local(tmp_path / "nope.mp4", cfg)

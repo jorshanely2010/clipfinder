@@ -113,7 +113,10 @@ def ingest_youtube(url: str, cfg: Config, workdir: Path, log: LogFn = lambda _m:
         "noplaylist": True,
         "writesubtitles": True,
         "writeautomaticsub": True,
-        "subtitleslangs": ["en.*", "en", "en-US", "en-GB"],
+        # Explicit English codes only. A wildcard such as "en.*" also matches
+        # YouTube's auto-translated tracks (en-de-DE, en-ja, ...), and one
+        # rate-limited track (HTTP 429) aborts the whole download.
+        "subtitleslangs": ["en", "en-US", "en-GB", "en-orig"],
         "subtitlesformat": "vtt/best",
         "writeinfojson": True,
         "retries": 2,
