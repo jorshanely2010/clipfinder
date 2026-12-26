@@ -7,8 +7,11 @@ Jobs run in a small thread pool; every state change is persisted to
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
+import tempfile
+import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -45,6 +48,7 @@ class JobStore:
         self.cfg = cfg
         self.cfg.ensure_dirs()
         self._cache: dict[str, Job] = {}
+        self._lock = threading.Lock()
 
     def job_dir(self, job_id: str) -> Path:
         if not JOB_ID_RE.match(job_id):
@@ -58,13 +62,26 @@ class JobStore:
         return uuid.uuid4().hex[:12]
 
     def save(self, job: Job) -> None:
+        # The job worker and request threads can save the same job at the same
+        # time. Serialise saves and give each one its own temp file before it
+        # replaces job.json.
         job.touch()
         directory = self.job_dir(job.id)
         directory.mkdir(parents=True, exist_ok=True)
-        self._cache[job.id] = job
-        tmp = self._job_file(job.id).with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(job.model_dump(), indent=2), encoding="utf-8")
-        tmp.replace(self._job_file(job.id))
+        with self._lock:
+            self._cache[job.id] = job
+            data = json.dumps(job.model_dump(), indent=2)
+            fd, tmp_name = tempfile.mkstemp(
+                prefix=f".{job.id}.", suffix=".json.tmp", dir=directory
+            )
+            tmp = Path(tmp_name)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    handle.write(data)
+                tmp.replace(self._job_file(job.id))
+            except BaseException:
+                tmp.unlink(missing_ok=True)
+                raise
 
     def get(self, job_id: str) -> Job | None:
         if job_id in self._cache:

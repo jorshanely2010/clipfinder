@@ -1,4 +1,6 @@
+import json
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -383,6 +385,41 @@ def test_missing_transcript_reports_install_hint(tmp_path, cfg, monkeypatch):
     assert "faster-whisper" in (excinfo.value.hint or "")
     # av 19 breaks faster-whisper 1.2.1, so the hint carries the working pin.
     assert "av<19" in (excinfo.value.hint or "")
+
+
+def test_job_store_saves_from_two_threads_at_once(tmp_path):
+    store = webapp.JobStore(Config(data_dir=tmp_path / "data"))
+    job_id = store.new_id()
+    left = Job(id=job_id)
+    right = Job(id=job_id)
+    errors: list[BaseException] = []
+
+    def writer(job: Job, tag: str) -> None:
+        try:
+            for n in range(40):
+                job.log = [f"{tag} {n}"]
+                store.save(job)
+        except BaseException as exc:  # noqa: BLE001 - keep the thread's failure
+            errors.append(exc)
+
+    threads = [
+        threading.Thread(target=writer, args=(left, "left")),
+        threading.Thread(target=writer, args=(right, "right")),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert errors == []
+    job_file = store.job_dir(job_id) / "job.json"
+    saved = json.loads(job_file.read_text(encoding="utf-8"))
+    # The file is one complete snapshot, never a mix of the two writers.
+    assert saved["id"] == job_id
+    assert len(saved["log"]) == 1
+    assert saved["log"][0].startswith(("left ", "right "))
+    # No temp files are left behind.
+    assert [p.name for p in store.job_dir(job_id).iterdir()] == ["job.json"]
 
 
 def test_web_rejects_non_youtube_url(tmp_path):
